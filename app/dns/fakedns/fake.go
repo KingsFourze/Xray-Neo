@@ -5,7 +5,6 @@ import (
 	"math"
 	"math/big"
 	"sync"
-	"time"
 
 	"github.com/xtls/xray-core/app/dns/types"
 	"github.com/xtls/xray-core/common/cache"
@@ -13,9 +12,12 @@ import (
 	"github.com/xtls/xray-core/common/net"
 )
 
+var bigOne = big.NewInt(1)
+
 type Holder struct {
 	domainToIP cache.Lru
 	ipRange    *net.IPNet
+	nextIP     *big.Int // next candidate in ipRange; advances after each assign
 	mu         sync.Mutex
 
 	config *FakeDnsPool
@@ -85,6 +87,7 @@ func (fkdns *Holder) initialize(ipPoolCidr string, lruSize int) error {
 	}
 	fkdns.domainToIP = cache.NewLru(lruSize)
 	fkdns.ipRange = ipRange
+	fkdns.nextIP = big.NewInt(0).SetBytes(ipRange.IP)
 	return nil
 }
 
@@ -95,29 +98,27 @@ func (fkdns *Holder) GetFakeIPForDomain(domain string) []net.Address {
 	if v, ok := fkdns.domainToIP.Get(domain); ok {
 		return []net.Address{v.(net.Address)}
 	}
-	currentTimeMillis := uint64(time.Now().UnixMilli())
-	ones, bits := fkdns.ipRange.Mask.Size()
-	rooms := bits - ones
-	if rooms < 64 {
-		currentTimeMillis %= (uint64(1) << rooms)
-	}
-	bigIntIP := big.NewInt(0).SetBytes(fkdns.ipRange.IP)
-	bigIntIP = bigIntIP.Add(bigIntIP, new(big.Int).SetUint64(currentTimeMillis))
+
+	// Sequential assign within the pool (FakeDNS IPs are internal-only).
 	var ip net.Address
 	for {
-		ip = net.IPAddress(bigIntIP.Bytes())
+		ip = net.IPAddress(fkdns.nextIP.Bytes())
 
 		// if we run for a long time, we may go back to beginning and start seeing the IP in use
 		if _, ok := fkdns.domainToIP.PeekKeyFromValue(ip); !ok {
 			break
 		}
 
-		bigIntIP = bigIntIP.Add(bigIntIP, big.NewInt(1))
-		if !fkdns.ipRange.Contains(bigIntIP.Bytes()) {
-			bigIntIP = big.NewInt(0).SetBytes(fkdns.ipRange.IP)
+		fkdns.nextIP.Add(fkdns.nextIP, bigOne)
+		if !fkdns.ipRange.Contains(fkdns.nextIP.Bytes()) {
+			fkdns.nextIP.SetBytes(fkdns.ipRange.IP)
 		}
 	}
 	fkdns.domainToIP.Put(domain, ip)
+	fkdns.nextIP.Add(fkdns.nextIP, bigOne)
+	if !fkdns.ipRange.Contains(fkdns.nextIP.Bytes()) {
+		fkdns.nextIP.SetBytes(fkdns.ipRange.IP)
+	}
 	return []net.Address{ip}
 }
 
