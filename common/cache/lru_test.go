@@ -19,6 +19,13 @@ func TestLruReplaceValue(t *testing.T) {
 	if v != 6 {
 		t.Error("should get 6", v)
 	}
+	if k, ok := lru.GetKeyFromValue(5); ok {
+		t.Error("old value should be gone", k)
+	}
+	k, ok := lru.GetKeyFromValue(2)
+	if !ok || k != 1 {
+		t.Error("should get key 1 for value 2", k, ok)
+	}
 }
 
 func TestLruRemoveOld(t *testing.T) {
