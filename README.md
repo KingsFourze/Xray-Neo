@@ -4,6 +4,12 @@ Independent [Xray-core](https://github.com/XTLS/Xray-core) line with a lightweig
 
 Same configs and protocols as upstream. Default branch is `master`.
 
+## Contributions
+
+This project does **not** accept contributions.
+
+Bug reports, feature requests, and pull requests for protocol or shared Xray behavior should go to upstream [XTLS/Xray-core](https://github.com/XTLS/Xray-core). Do not open them here.
+
 ## Build
 
 Requires a recent Go toolchain (see `go.mod`).
