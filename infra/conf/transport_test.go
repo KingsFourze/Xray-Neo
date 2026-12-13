@@ -546,7 +546,6 @@ func TestXDriveOutboundConfig(t *testing.T) {
 		{`{"protocol": "vless", "settings": {"address": "127.0.0.1", "port": 443, ` + xdriveID + `, ` + xdriveEnc + `, "flow": "xtls-rprx-vision", "multiplex": {"maxInnerConns": 8}}, ` + xdriveStream + `}`, `"flow"`},
 		{`{"protocol": "vless", "settings": {` + xdriveServer + `, ` + xdriveEnc + `, "testpre": 1, "multiplex": {"maxInnerConns": 8}}, ` + xdriveStream + `}`, `"testpre"`},
 		{`{"protocol": "vmess", "settings": {` + xdriveServer + `}, ` + xdriveStream + `, "mux": {"enabled": true}}`, "VLESS"},
-		{`{"protocol": "trojan", "settings": {"address": "example.com", "port": 443, "password": "p"}, ` + xdriveStream + `, "mux": {"enabled": true}}`, "VLESS"},
 		{`{"protocol": "freedom", ` + xdriveStream + `}`, "VLESS"},
 	} {
 		if err := build(c.input); err == nil || !strings.Contains(err.Error(), "xdrive transport") || !strings.Contains(err.Error(), c.err) {
