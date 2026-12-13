@@ -19,10 +19,7 @@ import (
 	"github.com/xtls/xray-core/proxy/hysteria"
 	"github.com/xtls/xray-core/proxy/loopback"
 	"github.com/xtls/xray-core/proxy/masque"
-	"github.com/xtls/xray-core/proxy/shadowsocks"
-	"github.com/xtls/xray-core/proxy/shadowsocks_2022"
 	"github.com/xtls/xray-core/proxy/socks"
-	"github.com/xtls/xray-core/proxy/trojan"
 	"github.com/xtls/xray-core/proxy/tun"
 	vlessinbound "github.com/xtls/xray-core/proxy/vless/inbound"
 	vlessoutbound "github.com/xtls/xray-core/proxy/vless/outbound"
@@ -46,19 +43,14 @@ type (
 
 // ProxyInbounds maps protobuf message names to inbound creators. Update it before creating instances or handlers.
 var ProxyInbounds = map[string]ProxyInboundCreator{
-	serial.GetMessageType((*dokodemo.Config)(nil)):                        inboundCreator(dokodemo.New),
-	serial.GetMessageType((*http.ServerConfig)(nil)):                      inboundCreator(http.NewServer),
-	serial.GetMessageType((*hysteria.ServerConfig)(nil)):                  inboundCreator(hysteria.NewServer),
-	serial.GetMessageType((*masque.ServerConfig)(nil)):                    inboundCreator(masque.NewServer),
-	serial.GetMessageType((*shadowsocks.ServerConfig)(nil)):               inboundCreator(shadowsocks.NewServer),
-	serial.GetMessageType((*shadowsocks_2022.ServerConfig)(nil)):          inboundCreator(shadowsocks_2022.NewServer),
-	serial.GetMessageType((*shadowsocks_2022.MultiUserServerConfig)(nil)): inboundCreator(shadowsocks_2022.NewMultiServer),
-	serial.GetMessageType((*shadowsocks_2022.RelayServerConfig)(nil)):     inboundCreator(shadowsocks_2022.NewRelayServer),
-	serial.GetMessageType((*socks.ServerConfig)(nil)):                     inboundCreator(socks.NewServer),
-	serial.GetMessageType((*trojan.ServerConfig)(nil)):                    inboundCreator(trojan.NewServer),
-	serial.GetMessageType((*tun.Config)(nil)):                             inboundCreator(tun.New),
-	serial.GetMessageType((*vlessinbound.Config)(nil)):                    inboundCreator(vlessinbound.NewFromConfig),
-	serial.GetMessageType((*vmessinbound.Config)(nil)):                    inboundCreator(vmessinbound.New),
+	serial.GetMessageType((*dokodemo.Config)(nil)):       inboundCreator(dokodemo.New),
+	serial.GetMessageType((*http.ServerConfig)(nil)):     inboundCreator(http.NewServer),
+	serial.GetMessageType((*hysteria.ServerConfig)(nil)): inboundCreator(hysteria.NewServer),
+	serial.GetMessageType((*masque.ServerConfig)(nil)):   inboundCreator(masque.NewServer),
+	serial.GetMessageType((*socks.ServerConfig)(nil)):    inboundCreator(socks.NewServer),
+	serial.GetMessageType((*tun.Config)(nil)):            inboundCreator(tun.New),
+	serial.GetMessageType((*vlessinbound.Config)(nil)):   inboundCreator(vlessinbound.NewFromConfig),
+	serial.GetMessageType((*vmessinbound.Config)(nil)):   inboundCreator(vmessinbound.New),
 	serial.GetMessageType((*wireguard.DeviceConfig)(nil)): inboundCreator(func(ctx context.Context, cfg *wireguard.DeviceConfig) (*wireguard.Server, error) {
 		if cfg.IsClient {
 			return nil, errors.New("WireGuard inbound requires a server configuration")
@@ -69,18 +61,15 @@ var ProxyInbounds = map[string]ProxyInboundCreator{
 
 // ProxyOutbounds maps protobuf message names to outbound creators. Update it before creating instances or handlers.
 var ProxyOutbounds = map[string]ProxyOutboundCreator{
-	serial.GetMessageType((*dns.Config)(nil)):                    outboundCreator(dns.New),
-	serial.GetMessageType((*freedom.Config)(nil)):                outboundCreator(freedom.New),
-	serial.GetMessageType((*http.ClientConfig)(nil)):             outboundCreator(http.NewClient),
-	serial.GetMessageType((*hysteria.ClientConfig)(nil)):         outboundCreator(hysteria.NewClient),
-	serial.GetMessageType((*loopback.Config)(nil)):               outboundCreator(loopback.New),
-	serial.GetMessageType((*masque.ClientConfig)(nil)):           outboundCreator(masque.NewClient),
-	serial.GetMessageType((*shadowsocks.ClientConfig)(nil)):      outboundCreator(shadowsocks.NewClient),
-	serial.GetMessageType((*shadowsocks_2022.ClientConfig)(nil)): outboundCreator(shadowsocks_2022.NewClient),
-	serial.GetMessageType((*socks.ClientConfig)(nil)):            outboundCreator(socks.NewClient),
-	serial.GetMessageType((*trojan.ClientConfig)(nil)):           outboundCreator(trojan.NewClient),
-	serial.GetMessageType((*vlessoutbound.Config)(nil)):          outboundCreator(vlessoutbound.New),
-	serial.GetMessageType((*vmessoutbound.Config)(nil)):          outboundCreator(vmessoutbound.New),
+	serial.GetMessageType((*dns.Config)(nil)):            outboundCreator(dns.New),
+	serial.GetMessageType((*freedom.Config)(nil)):        outboundCreator(freedom.New),
+	serial.GetMessageType((*http.ClientConfig)(nil)):     outboundCreator(http.NewClient),
+	serial.GetMessageType((*hysteria.ClientConfig)(nil)): outboundCreator(hysteria.NewClient),
+	serial.GetMessageType((*loopback.Config)(nil)):       outboundCreator(loopback.New),
+	serial.GetMessageType((*masque.ClientConfig)(nil)):   outboundCreator(masque.NewClient),
+	serial.GetMessageType((*socks.ClientConfig)(nil)):    outboundCreator(socks.NewClient),
+	serial.GetMessageType((*vlessoutbound.Config)(nil)):  outboundCreator(vlessoutbound.New),
+	serial.GetMessageType((*vmessoutbound.Config)(nil)):  outboundCreator(vmessoutbound.New),
 	serial.GetMessageType((*wireguard.DeviceConfig)(nil)): outboundCreator(func(ctx context.Context, cfg *wireguard.DeviceConfig) (*wireguard.Handler, error) {
 		if !cfg.IsClient {
 			return nil, errors.New("WireGuard outbound requires a client configuration")
