@@ -10,13 +10,13 @@ import (
 	. "github.com/xtls/xray-core/common/reflect"
 	cserial "github.com/xtls/xray-core/common/serial"
 	iserial "github.com/xtls/xray-core/infra/conf/serial"
-	"github.com/xtls/xray-core/proxy/shadowsocks"
+	"github.com/xtls/xray-core/proxy/socks"
 )
 
 func TestMashalAccount(t *testing.T) {
-	account := &shadowsocks.Account{
-		Password:   "shadowsocks-password",
-		CipherType: shadowsocks.CipherType_CHACHA20_POLY1305,
+	account := &socks.Account{
+		Username: "user",
+		Password: "socks-password",
 	}
 
 	user := &protocol.User{
@@ -30,7 +30,7 @@ func TestMashalAccount(t *testing.T) {
 		t.Error("marshal account failed")
 	}
 
-	kws := []string{"CHACHA20_POLY1305", "cipherType", "shadowsocks-password"}
+	kws := []string{"username", "password", "socks-password"}
 	for _, kw := range kws {
 		if !strings.Contains(j, kw) {
 			t.Error("marshal account failed")

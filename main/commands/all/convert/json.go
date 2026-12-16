@@ -21,8 +21,8 @@ Convert ONE typedMessage to json.
 Where typedMessage file need to be in the following format:
 
 {
-  "type": "xray.proxy.shadowsocks.Account",
-  "value": "CgMxMTEQBg=="
+  "type": "xray.proxy.socks.Account",
+  "value": "CgR1c2VyEgRwYXNz"
 }
 
 Arguments:
