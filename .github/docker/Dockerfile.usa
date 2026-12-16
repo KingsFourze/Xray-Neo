@@ -6,7 +6,7 @@ WORKDIR /src
 COPY . .
 ARG TARGETOS
 ARG TARGETARCH
-RUN GOOS=$TARGETOS GOARCH=$TARGETARCH CGO_ENABLED=0 go build -o xray -trimpath -buildvcs=false -gcflags="all=-l=4" -ldflags "-s -w -buildid=" ./main
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH CGO_ENABLED=0 go build -o xray-neo -trimpath -buildvcs=false -gcflags="all=-l=4" -ldflags "-s -w -buildid=" ./main
 
 # Download geodat into a staging directory
 ADD https://github.com/XTLS/Xray-rules-dat/releases/latest/download/geoip-full.dat /tmp/geodat/geoip.dat
@@ -52,7 +52,7 @@ RUN echo '{}' >/tmp/usr/local/etc/xray/99_version.json
 # - Due to this similarity in content, it is feasible to forcibly specify a single platform (e.g., '--platform=linux/amd64') for unsupported architectures, as the core image content remains compatible with statically compiled binaries like Go applications.
 FROM --platform=linux/amd64 gcr.io/distroless/static:nonroot
 
-COPY --from=build --chown=0:0 --chmod=755 /src/xray /usr/local/bin/xray
+COPY --from=build --chown=0:0 --chmod=755 /src/xray-neo /usr/local/bin/xray-neo
 COPY --from=build --chown=65532:65532 --chmod=755 /tmp/empty /usr/local/share/xray
 COPY --from=build --chown=65532:65532 --chmod=644 /tmp/geodat/*.dat /usr/local/share/xray/
 COPY --from=build --chown=0:65532 --chmod=750 /tmp/empty /usr/local/etc/xray
@@ -65,5 +65,5 @@ VOLUME /var/log/xray
 ARG TZ=Etc/UTC
 ENV TZ=$TZ
 
-ENTRYPOINT [ "/usr/local/bin/xray" ]
+ENTRYPOINT [ "/usr/local/bin/xray-neo" ]
 CMD [ "-confdir", "/usr/local/etc/xray/" ]

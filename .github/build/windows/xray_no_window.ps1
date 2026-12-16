@@ -1,1 +1,1 @@
-Start-Process -FilePath ".\xray.exe" -ArgumentList "-config .\config.json" -WindowStyle Hidden
+Start-Process -FilePath ".\xray-neo.exe" -ArgumentList "-config .\config.json" -WindowStyle Hidden

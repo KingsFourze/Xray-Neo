@@ -1,1 +1,1 @@
-CreateObject("Wscript.Shell").Run "xray.exe -config config.json",0
+CreateObject("Wscript.Shell").Run "xray-neo.exe -config config.json",0

@@ -15,14 +15,14 @@ Bug reports, feature requests, and pull requests for protocol or shared Xray beh
 Requires a recent Go toolchain (see `go.mod`).
 
 ```bash
-CGO_ENABLED=0 go build -o xray -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -v ./main
+CGO_ENABLED=0 go build -o xray-neo -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -v ./main
 ```
 
 Windows (PowerShell):
 
 ```powershell
 $env:CGO_ENABLED=0
-go build -o xray.exe -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -v ./main
+go build -o xray-neo.exe -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -v ./main
 ```
 
 ## Docs & usage
