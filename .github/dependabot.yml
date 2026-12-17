@@ -9,6 +9,10 @@ updates:
     directory: "/" # Location of package manifests
     schedule:
       interval: "daily"
+    # Nested module; only has pseudo-versions. Dependabot wrongly pins it to
+    # golang.org/x/crypto tags (e.g. v0.62.0) and fails resolution.
+    ignore:
+      - dependency-name: "golang.org/x/crypto/x509roots/fallback"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
