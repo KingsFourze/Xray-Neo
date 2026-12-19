@@ -85,7 +85,7 @@ type startWriter struct {
 
 func (w *startWriter) Write(p []byte) (int, error) {
 	n, err := w.w.Write(p)
-	if !w.done && bytes.Contains(p, []byte("core: Xray ")) && bytes.Contains(p, []byte(" started")) {
+	if !w.done && bytes.Contains(p, []byte("core: Xray-Neo ")) && bytes.Contains(p, []byte(" started")) {
 		w.done = true
 		close(w.ready)
 	}

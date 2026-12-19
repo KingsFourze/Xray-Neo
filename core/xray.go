@@ -361,7 +361,7 @@ func (s *Instance) Start() error {
 			return err
 		}
 	}
-	errors.LogWarning(s.ctx, "Xray ", Version(), " started")
+	errors.LogWarning(s.ctx, "Xray-Neo ", Version(), " started")
 	return nil
 }
 
