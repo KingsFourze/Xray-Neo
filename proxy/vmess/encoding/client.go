@@ -52,7 +52,9 @@ func NewClientSession(ctx context.Context, behaviorSeed int64) *ClientSession {
 		var err error
 		session.readDrainer, err = drain.NewBehaviorSeedLimitedDrainer(behaviorSeed, 18, 3266, 64)
 		if err != nil {
-			errors.LogInfoInner(ctx, err, "unable to initialize drainer")
+			if errors.InfoEnabled() {
+				errors.LogInfoInner(ctx, err, "unable to initialize drainer")
+			}
 			session.readDrainer = drain.NewNopDrainer()
 		}
 	}

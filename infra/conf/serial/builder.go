@@ -36,7 +36,9 @@ func MergeConfigFromFiles(files []*configpb.ConfigSource) (string, error) {
 func mergeConfigs(files []*configpb.ConfigSource) (*conf.Config, error) {
 	cf := &conf.Config{}
 	for i, file := range files {
-		errors.LogInfo(context.Background(), "Reading config: ", file)
+		if errors.InfoEnabled() {
+			errors.LogInfo(context.Background(), "Reading config: ", file)
+		}
 		r, err := confloader.LoadConfig(file.Name)
 		if err != nil {
 			return nil, errors.New("failed to read config: ", file).Base(err)

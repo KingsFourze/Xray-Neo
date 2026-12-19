@@ -220,7 +220,9 @@ func (h *Handler) Init(config *Config, pm *policy.Instance) error {
 	h.policyManager = pm
 	if h.usesDialerProxy { // freedom is not the final outbound, firewall does not apply
 		if len(config.Firewall) > 0 {
-			errors.LogWarning(context.Background(), `The "firewall" setting is ignored when "sockopt.dialerProxy" is set, since freedom is not the final outbound.`)
+			if errors.WarningEnabled() {
+				errors.LogWarning(context.Background(), `The "firewall" setting is ignored when "sockopt.dialerProxy" is set, since freedom is not the final outbound.`)
+			}
 		}
 		return nil
 	}
@@ -261,13 +263,21 @@ func (r *Firewall) log(ctx context.Context, msg ...interface{}) {
 	}
 	switch level {
 	case log.Severity_Debug:
-		errors.LogDebug(ctx, msg...)
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, msg...)
+		}
 	case log.Severity_Info:
-		errors.LogInfo(ctx, msg...)
+		if errors.InfoEnabled() {
+			errors.LogInfo(ctx, msg...)
+		}
 	case log.Severity_Warning:
-		errors.LogWarning(ctx, msg...)
+		if errors.WarningEnabled() {
+			errors.LogWarning(ctx, msg...)
+		}
 	case log.Severity_Error:
-		errors.LogError(ctx, msg...)
+		if errors.ErrorEnabled() {
+			errors.LogError(ctx, msg...)
+		}
 	}
 }
 
@@ -348,7 +358,9 @@ func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
 	}
 
 	if h.resolveStrategy.HasStrategy() && session.SkipDNSResolveFromContext(ctx) {
-		errors.LogInfo(ctx, "DNS-origin connection to ", destination, " may recursively resolve with sockopt.domainStrategy ", h.resolveStrategy)
+		if errors.InfoEnabled() {
+			errors.LogInfo(ctx, "DNS-origin connection to ", destination, " may recursively resolve with sockopt.domainStrategy ", h.resolveStrategy)
+		}
 	}
 
 	input := link.Reader
@@ -363,7 +375,9 @@ func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
 				if strategy := h.resolveStrategy; strategy.HasStrategy() {
 					ips, err := internet.LookupForIP(ctx, destination.Address.Domain(), strategy, outGateway)
 					if err != nil { // non-force may still dial with system DNS
-						errors.LogInfoInner(ctx, err, "failed to get IP address for domain ", destination.Address.Domain())
+						if errors.InfoEnabled() {
+							errors.LogInfoInner(ctx, err, "failed to get IP address for domain ", destination.Address.Domain())
+						}
 						if strategy.ForceIP() {
 							return err // retry
 						}
@@ -381,7 +395,9 @@ func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
 				} else {
 					addrs, err := net.DefaultResolver.LookupIPAddr(ctx, destination.Address.Domain())
 					if err != nil { // dialer may retry DNS
-						errors.LogInfoInner(ctx, err, "failed to get IP address for domain ", destination.Address.Domain())
+						if errors.InfoEnabled() {
+							errors.LogInfoInner(ctx, err, "failed to get IP address for domain ", destination.Address.Domain())
+						}
 					}
 					for _, addr := range addrs {
 						if ipAddr := net.IPAddress(addr.IP); ipAddr != nil {
@@ -433,7 +449,9 @@ func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
 	}
 
 	defer conn.Close()
-	errors.LogInfo(ctx, "connection opened to ", destination, ", local endpoint ", conn.LocalAddr(), ", remote endpoint ", conn.RemoteAddr())
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "connection opened to ", destination, ", local endpoint ", conn.LocalAddr(), ", remote endpoint ", conn.RemoteAddr())
+	}
 
 	plcy := h.policy()
 	ctx, cancel := context.WithCancel(ctx)
@@ -445,8 +463,10 @@ func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
 		var writer buf.Writer
 		if destination.Network == net.Network_TCP {
 			if h.config.Fragment != nil {
-				errors.LogDebug(ctx, "FRAGMENT", h.config.Fragment.PacketsFrom, h.config.Fragment.PacketsTo, h.config.Fragment.LengthMin, h.config.Fragment.LengthMax,
-					h.config.Fragment.IntervalMin, h.config.Fragment.IntervalMax, h.config.Fragment.MaxSplitMin, h.config.Fragment.MaxSplitMax)
+				if errors.DebugEnabled() {
+					errors.LogDebug(ctx, "FRAGMENT", h.config.Fragment.PacketsFrom, h.config.Fragment.PacketsTo, h.config.Fragment.LengthMin, h.config.Fragment.LengthMax,
+						h.config.Fragment.IntervalMin, h.config.Fragment.IntervalMax, h.config.Fragment.MaxSplitMin, h.config.Fragment.MaxSplitMax)
+				}
 				writer = buf.NewWriter(&FragmentWriter{
 					fragment: h.config.Fragment,
 					writer:   conn,
@@ -457,7 +477,9 @@ func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
 		} else {
 			writer = NewPacketWriter(ctx, conn, h, defaultRule, UDPOverride, destination, outGateway)
 			if h.config.Noises != nil {
-				errors.LogDebug(ctx, "NOISE", h.config.Noises)
+				if errors.DebugEnabled() {
+					errors.LogDebug(ctx, "NOISE", h.config.Noises)
+				}
 				writer = &NoisePacketWriter{
 					Writer:      writer,
 					noises:      h.config.Noises,

@@ -898,7 +898,9 @@ func (c *XDNS) Build() (proto.Message, error) {
 			if err != nil {
 				return nil, err
 			}
-			errors.LogInfo(context.Background(), domain.Show())
+			if errors.InfoEnabled() {
+				errors.LogInfo(context.Background(), domain.Show())
+			}
 			domains = append(domains, &xdns.DomainProto{
 				Name:       c.Domains[i].Names[j],
 				LenLimit:   c.Domains[i].LenLimit,
@@ -1203,7 +1205,9 @@ func (c *XMC) Build() (proto.Message, error) {
 		if c.Password != "" {
 			warning += ` The configured "password" is ignored.`
 		}
-		errors.LogWarning(context.Background(), warning)
+		if errors.WarningEnabled() {
+			errors.LogWarning(context.Background(), warning)
+		}
 	} else {
 		if c.Password == "" {
 			return nil, fmt.Errorf("empty password")

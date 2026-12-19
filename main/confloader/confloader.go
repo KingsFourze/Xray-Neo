@@ -17,7 +17,9 @@ var EffectiveConfigFileLoader configFileLoader = ConfigLoader
 // LoadConfig reads from a path, URL, or stdin.
 func LoadConfig(file string) (io.Reader, error) {
 	if EffectiveConfigFileLoader == nil {
-		errors.LogInfo(context.Background(), "config file loader is unset, reading from stdin")
+		if errors.InfoEnabled() {
+			errors.LogInfo(context.Background(), "config file loader is unset, reading from stdin")
+		}
 		return os.Stdin, nil
 	}
 	return EffectiveConfigFileLoader(file)

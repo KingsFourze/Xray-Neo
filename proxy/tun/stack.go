@@ -175,7 +175,9 @@ func (s *stack) read() {
 	closed := s.closed
 	s.mu.Unlock()
 	if !closed {
-		errors.LogErrorInner(s.ctx, err, "[tun] failed to read a packet, no more are read")
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(s.ctx, err, "[tun] failed to read a packet, no more are read")
+		}
 	}
 }
 

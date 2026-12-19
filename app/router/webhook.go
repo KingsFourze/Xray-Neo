@@ -168,13 +168,17 @@ func enrichFromSession(ev *event, sctx *routing_session.Context) {
 func (h *WebhookNotifier) post(ev *event) {
 	body, err := json.Marshal(ev)
 	if err != nil {
-		errors.LogWarning(h.ctx, "webhook: marshal failed: ", err)
+		if errors.WarningEnabled() {
+			errors.LogWarning(h.ctx, "webhook: marshal failed: ", err)
+		}
 		return
 	}
 
 	req, err := http.NewRequestWithContext(h.ctx, http.MethodPost, h.url, bytes.NewReader(body))
 	if err != nil {
-		errors.LogWarning(h.ctx, "webhook: request build failed: ", err)
+		if errors.WarningEnabled() {
+			errors.LogWarning(h.ctx, "webhook: request build failed: ", err)
+		}
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -185,7 +189,9 @@ func (h *WebhookNotifier) post(ev *event) {
 
 	resp, err := h.client.Do(req)
 	if err != nil {
-		errors.LogInfo(h.ctx, "webhook: POST failed: ", err)
+		if errors.InfoEnabled() {
+			errors.LogInfo(h.ctx, "webhook: POST failed: ", err)
+		}
 		return
 	}
 	defer func() {
@@ -193,7 +199,9 @@ func (h *WebhookNotifier) post(ev *event) {
 		resp.Body.Close()
 	}()
 	if resp.StatusCode >= 400 {
-		errors.LogWarning(context.Background(), "webhook: POST returned status ", resp.StatusCode)
+		if errors.WarningEnabled() {
+			errors.LogWarning(context.Background(), "webhook: POST returned status ", resp.StatusCode)
+		}
 	}
 }
 

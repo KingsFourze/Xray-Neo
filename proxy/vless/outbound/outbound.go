@@ -200,7 +200,9 @@ func (h *Handler) process(ctx context.Context, link *buf.Link, command protocol.
 						dialCtx := session.ContextWithOutbounds(ctx, []*session.Outbound{ob})
 						conn, err := h.parent.Transport.Dial(dialCtx, rec.Destination)
 						if err != nil {
-							errors.LogWarningInner(ctx, err, "pre-connect failed")
+							if errors.WarningEnabled() {
+								errors.LogWarningInner(ctx, err, "pre-connect failed")
+							}
 							continue
 						}
 						conn = h.parent.WrapStatConn(conn)
@@ -253,7 +255,9 @@ func (h *Handler) process(ctx context.Context, link *buf.Link, command protocol.
 
 	iConn := stat.TryUnwrapStatsConn(conn)
 	target := ob.Target
-	errors.LogInfo(ctx, "tunneling request to ", target, " via ", rec.Destination.NetAddr())
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "tunneling request to ", target, " via ", rec.Destination.NetAddr())
+	}
 
 	if h.encryption != nil {
 		var err error
@@ -404,13 +408,17 @@ func (h *Handler) process(ctx context.Context, link *buf.Link, command protocol.
 				return err1
 			} else if requestAddons.Flow == vless.XRV {
 				mb := make(buf.MultiBuffer, 1)
-				errors.LogInfo(ctx, "Insert padding with empty content to camouflage VLESS header ", mb.Len())
+				if errors.InfoEnabled() {
+					errors.LogInfo(ctx, "Insert padding with empty content to camouflage VLESS header ", mb.Len())
+				}
 				if err := serverWriter.WriteMultiBuffer(mb); err != nil {
 					return err // ...
 				}
 			}
 		} else {
-			errors.LogDebug(ctx, "Reader is not timeout reader, will send out vless header separately from first payload")
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "Reader is not timeout reader, will send out vless header separately from first payload")
+			}
 		}
 		// Flush; bufferWriter.WriteMultiBuffer now is bufferWriter.writer.WriteMultiBuffer
 		if err := bufferWriter.SetBuffered(false); err != nil {

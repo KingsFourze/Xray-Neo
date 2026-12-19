@@ -56,9 +56,13 @@ func (c *Conn) Write(b []byte) (int, error) {
 	icmp, err := c.ipConn.WritePacket(b)
 	if err != nil {
 		if go_errors.Is(err, connectip.ErrMTUTooSmall) {
-			errors.LogWarning(context.Background(), "MASQUE: closing the tunnel as it cannot carry ", MinPacketSize, "-byte packets")
+			if errors.WarningEnabled() {
+				errors.LogWarning(context.Background(), "MASQUE: closing the tunnel as it cannot carry ", MinPacketSize, "-byte packets")
+			}
 		} else {
-			errors.LogInfoInner(context.Background(), err, "MASQUE: closing the tunnel as sending failed")
+			if errors.InfoEnabled() {
+				errors.LogInfoInner(context.Background(), err, "MASQUE: closing the tunnel as sending failed")
+			}
 		}
 		c.Close()
 		return 0, err
@@ -105,13 +109,17 @@ func (c *Conn) serveAddressAssignments() {
 		}
 		for _, addr := range c.local {
 			if !slices.ContainsFunc(assigned, func(a connectip.AssignedAddress) bool { return !a.Rejected() && a.IPPrefix.Contains(addr) }) {
-				errors.LogInfo(context.Background(), "MASQUE: closing the tunnel as the proxy withdrew ", addr)
+				if errors.InfoEnabled() {
+					errors.LogInfo(context.Background(), "MASQUE: closing the tunnel as the proxy withdrew ", addr)
+				}
 				c.Close()
 				return
 			}
 		}
 		if len(localAddrs(assigned)) > len(c.local) {
-			errors.LogInfo(context.Background(), "MASQUE: the proxy assigned another IP family, which is used once the tunnel is set up again")
+			if errors.InfoEnabled() {
+				errors.LogInfo(context.Background(), "MASQUE: the proxy assigned another IP family, which is used once the tunnel is set up again")
+			}
 		}
 	}
 }

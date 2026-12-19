@@ -26,7 +26,9 @@ func (l *Loopback) Process(ctx context.Context, link *buf.Link) error {
 	ob.Name = "loopback"
 	destination := ob.Target
 
-	errors.LogInfo(ctx, "opening connection to ", destination)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "opening connection to ", destination)
+	}
 	content := new(session.Content)
 	content.SkipDNSResolve = session.SkipDNSResolveFromContext(ctx)
 	content.SniffingRequest = l.sniffingRequest

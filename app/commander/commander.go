@@ -48,7 +48,9 @@ func (c *Commander) Start() error {
 
 	listen := func(listener net.Listener) {
 		if err := server.Serve(listener); err != nil {
-			errors.LogErrorInner(c.ctx, err, "failed to start grpc server")
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(c.ctx, err, "failed to start grpc server")
+			}
 		}
 	}
 
@@ -60,17 +62,23 @@ func (c *Commander) Start() error {
 		} else {
 			tcpAddr, err := net.ResolveTCPAddr("tcp", c.listen)
 			if err != nil {
-				errors.LogErrorInner(c.ctx, err, "API server failed to parse listen address ", c.listen)
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(c.ctx, err, "API server failed to parse listen address ", c.listen)
+				}
 				return err
 			}
 			addr = tcpAddr
 		}
 		l, err := internet.ListenSystemTCP(c.ctx, addr, nil)
 		if err != nil {
-			errors.LogErrorInner(c.ctx, err, "API server failed to listen on ", c.listen)
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(c.ctx, err, "API server failed to listen on ", c.listen)
+			}
 			return err
 		}
-		errors.LogInfo(c.ctx, "API server listening on ", l.Addr())
+		if errors.InfoEnabled() {
+			errors.LogInfo(c.ctx, "API server listening on ", l.Addr())
+		}
 		go listen(l)
 		return nil
 	}
@@ -83,7 +91,9 @@ func (c *Commander) Start() error {
 	go listen(listener)
 
 	if err := c.ohm.RemoveHandler(c.ctx, c.tag); err != nil {
-		errors.LogInfoInner(c.ctx, err, "failed to remove existing handler")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(c.ctx, err, "failed to remove existing handler")
+		}
 	}
 
 	return c.ohm.AddHandler(c.ctx, &Outbound{

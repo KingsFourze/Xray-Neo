@@ -65,7 +65,9 @@ func NewListener(ctx context.Context, address net.Address, port net.Port, stream
 	l.Lock()
 	l.conn = conn
 	l.Unlock()
-	errors.LogInfo(ctx, "listening on ", address, ":", port)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "listening on ", address, ":", port)
+	}
 
 	go l.handlePackets()
 
@@ -90,7 +92,9 @@ func (l *Listener) OnReceive(payload *buf.Buffer, src net.Destination) {
 	payload.Release()
 
 	if len(segments) == 0 {
-		errors.LogInfo(l.ctx, "discarding invalid payload from ", src)
+		if errors.InfoEnabled() {
+			errors.LogInfo(l.ctx, "discarding invalid payload from ", src)
+		}
 		return
 	}
 

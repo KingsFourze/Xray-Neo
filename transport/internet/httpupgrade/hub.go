@@ -58,7 +58,9 @@ func (s *server) handle(conn net.Conn) {
 	if err != nil || connCtx.Err() != nil {
 		_ = conn.Close()
 		if err != nil && connCtx.Err() == nil {
-			errors.LogInfoInner(connCtx, err, "failed to handle request")
+			if errors.InfoEnabled() {
+				errors.LogInfoInner(connCtx, err, "failed to handle request")
+			}
 		}
 		return
 	}
@@ -136,7 +138,9 @@ func (s *server) keepAccepting() {
 			if strings.Contains(errStr, "closed") {
 				break
 			}
-			errors.LogWarningInner(s.ctx, err, "failed to accept raw connections")
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(s.ctx, err, "failed to accept raw connections")
+			}
 			if strings.Contains(errStr, "too many") {
 				time.Sleep(time.Millisecond * 500)
 			}
@@ -174,10 +178,14 @@ func ListenHTTPUpgrade(ctx context.Context, address net.Address, port net.Port, 
 	if err != nil {
 		return nil, errors.New("failed to listen ", addr.Network(), "(for HttpUpgrade) on ", address, ":", port).Base(err)
 	}
-	errors.LogInfo(ctx, "listening ", addr.Network(), "(for HttpUpgrade) on ", address, ":", port)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "listening ", addr.Network(), "(for HttpUpgrade) on ", address, ":", port)
+	}
 
 	if streamSettings.SocketSettings != nil && streamSettings.SocketSettings.AcceptProxyProtocol {
-		errors.LogWarning(ctx, "accepting PROXY protocol")
+		if errors.WarningEnabled() {
+			errors.LogWarning(ctx, "accepting PROXY protocol")
+		}
 	}
 
 	if config := v2tls.ConfigFromStreamSettings(streamSettings); config != nil {

@@ -221,10 +221,14 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 		})
 	}
 
-	errors.LogInfo(ctx, "received request for ", request.Destination())
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "received request for ", request.Destination())
+	}
 
 	if err := connection.SetReadDeadline(time.Time{}); err != nil {
-		errors.LogInfoInner(ctx, err, "unable to set back read deadline")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "unable to set back read deadline")
+		}
 	}
 
 	inbound := session.InboundFromContext(ctx)

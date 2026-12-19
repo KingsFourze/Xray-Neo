@@ -311,10 +311,14 @@ func (s *DNS) LookupIP(ctx context.Context, domain string, option dns.IPOption) 
 	case len(addrs) == 0: // Domain recorded, but no valid IP returned (e.g. IPv4 address with only IPv6 enabled)
 		return nil, 0, dns.ErrEmptyResponse
 	case len(addrs) == 1 && addrs[0].Family().IsDomain(): // Domain replacement
-		errors.LogInfo(s.ctx, "domain replaced: ", domain, " -> ", addrs[0].Domain())
+		if errors.InfoEnabled() {
+			errors.LogInfo(s.ctx, "domain replaced: ", domain, " -> ", addrs[0].Domain())
+		}
 		domain = addrs[0].Domain()
 	default: // Successfully found ip records in static host
-		errors.LogInfo(s.ctx, "returning ", len(addrs), " IP(s) for domain ", domain, " -> ", addrs)
+		if errors.InfoEnabled() {
+			errors.LogInfo(s.ctx, "returning ", len(addrs), " IP(s) for domain ", domain, " -> ", addrs)
+		}
 		ips, err := toNetIP(addrs)
 		if err != nil {
 			return nil, 0, err
@@ -394,9 +398,13 @@ func (s *DNS) lookupDnsClients(domain string) []*Client {
 		if len(s.clients) > 0 {
 			clients = append(clients, s.clients[0])
 			clientNames = append(clientNames, s.clients[0].Name())
-			errors.LogWarning(s.ctx, "domain ", domain, " will use the first DNS: ", clientNames)
+			if errors.WarningEnabled() {
+				errors.LogWarning(s.ctx, "domain ", domain, " will use the first DNS: ", clientNames)
+			}
 		} else {
-			errors.LogError(s.ctx, "no DNS clients available for domain ", domain, " and no default clients configured")
+			if errors.ErrorEnabled() {
+				errors.LogError(s.ctx, "no DNS clients available for domain ", domain, " and no default clients configured")
+			}
 		}
 	}
 
@@ -406,10 +414,14 @@ func (s *DNS) lookupDnsClients(domain string) []*Client {
 
 func logDecision(ctx context.Context, domain string, domainRules []string, clientNames []string) {
 	if len(domainRules) > 0 {
-		errors.LogDebug(ctx, "domain ", domain, " matches following rules: ", domainRules)
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "domain ", domain, " matches following rules: ", domainRules)
+		}
 	}
 	if len(clientNames) > 0 {
-		errors.LogDebug(ctx, "domain ", domain, " will use DNS in order: ", clientNames)
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "domain ", domain, " will use DNS in order: ", clientNames)
+		}
 	}
 }
 
@@ -447,7 +459,9 @@ func (s *DNS) serialQuery(ctx context.Context, domain string, option dns.IPOptio
 			return nil, 0, err
 		}
 		if !option.FakeEnable && strings.EqualFold(client.Name(), "FakeDNS") {
-			errors.LogDebug(ctx, "skip DNS resolution for domain ", domain, " at server ", client.Name())
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "skip DNS resolution for domain ", domain, " at server ", client.Name())
+			}
 			continue
 		}
 
@@ -460,7 +474,9 @@ func (s *DNS) serialQuery(ctx context.Context, domain string, option dns.IPOptio
 			return nil, 0, ctx.Err()
 		}
 
-		errors.LogInfoInner(ctx, err, "failed to lookup ip for domain ", domain, " at server ", client.Name(), " in serial query mode")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "failed to lookup ip for domain ", domain, " at server ", client.Name(), " in serial query mode")
+		}
 		if err == nil {
 			err = dns.ErrEmptyResponse
 		}
@@ -520,7 +536,9 @@ func (s *DNS) parallelQuery(ctx context.Context, domain string, option dns.IPOpt
 				if e == nil {
 					e = dns.ErrEmptyResponse
 				}
-				errors.LogInfoInner(s.ctx, e, "failed to lookup ip for domain ", domain, " at server ", clients[j].Name(), " in parallel query mode")
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(s.ctx, e, "failed to lookup ip for domain ", domain, " at server ", clients[j].Name(), " in parallel query mode")
+				}
 				errs = append(errs, e)
 			}
 			nextGroup++
@@ -547,7 +565,9 @@ func asyncQueryAll(domain string, option dns.IPOption, clients []*Client, ctx co
 	ch := make(chan queryResult, len(clients))
 	for i, client := range clients {
 		if !option.FakeEnable && strings.EqualFold(client.Name(), "FakeDNS") {
-			errors.LogDebug(ctx, "skip DNS resolution for domain ", domain, " at server ", client.Name())
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "skip DNS resolution for domain ", domain, " at server ", client.Name())
+			}
 			ch <- queryResult{err: dns.ErrEmptyResponse, index: i}
 			continue
 		}

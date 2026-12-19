@@ -56,7 +56,9 @@ func CaptureOriginalDestination(ctx context.Context, conn stat.Connection, socko
 	}
 	dest, err := OriginalDestination(conn, sockopt)
 	if err != nil {
-		errors.LogInfoInner(ctx, err, "failed to get original destination")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "failed to get original destination")
+		}
 	}
 	return ContextWithOriginalDestination(ctx, dest)
 }

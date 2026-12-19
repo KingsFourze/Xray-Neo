@@ -320,7 +320,9 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 	if errR != nil {
 		return errR
 	}
-	errors.LogInfo(ctx, "firstLen = ", firstLen)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "firstLen = ", firstLen)
+	}
 
 	reader := &buf.BufferedReader{
 		Reader: buf.NewReader(connection),
@@ -344,9 +346,13 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 	if err != nil {
 		if isfb {
 			if err := connection.SetReadDeadline(time.Time{}); err != nil {
-				errors.LogWarningInner(ctx, err, "unable to set back read deadline")
+				if errors.WarningEnabled() {
+					errors.LogWarningInner(ctx, err, "unable to set back read deadline")
+				}
 			}
-			errors.LogInfoInner(ctx, err, "fallback starts")
+			if errors.InfoEnabled() {
+				errors.LogInfoInner(ctx, err, "fallback starts")
+			}
 
 			name := ""
 			alpn := ""
@@ -354,14 +360,22 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 				cs := tlsConn.ConnectionState()
 				name = cs.ServerName
 				alpn = cs.NegotiatedProtocol
-				errors.LogInfo(ctx, "realName = "+name)
-				errors.LogInfo(ctx, "realAlpn = "+alpn)
+				if errors.InfoEnabled() {
+					errors.LogInfo(ctx, "realName = "+name)
+				}
+				if errors.InfoEnabled() {
+					errors.LogInfo(ctx, "realAlpn = "+alpn)
+				}
 			} else if realityConn, ok := iConn.(*reality.Conn); ok {
 				cs := realityConn.ConnectionState()
 				name = cs.ServerName
 				alpn = cs.NegotiatedProtocol
-				errors.LogInfo(ctx, "realName = "+name)
-				errors.LogInfo(ctx, "realAlpn = "+alpn)
+				if errors.InfoEnabled() {
+					errors.LogInfo(ctx, "realName = "+name)
+				}
+				if errors.InfoEnabled() {
+					errors.LogInfo(ctx, "realAlpn = "+alpn)
+				}
 			}
 			name = strings.ToLower(name)
 			alpn = strings.ToLower(alpn)
@@ -426,7 +440,9 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 								}
 								if k == '?' || k == ' ' {
 									path = string(firstBytes[i:j])
-									errors.LogInfo(ctx, "realPath = "+path)
+									if errors.InfoEnabled() {
+										errors.LogInfo(ctx, "realPath = "+path)
+									}
 									if pfb[path] == nil {
 										path = ""
 									}
@@ -556,9 +572,13 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 	}
 
 	if err := connection.SetReadDeadline(time.Time{}); err != nil {
-		errors.LogWarningInner(ctx, err, "unable to set back read deadline")
+		if errors.WarningEnabled() {
+			errors.LogWarningInner(ctx, err, "unable to set back read deadline")
+		}
 	}
-	errors.LogInfo(ctx, "received request for ", request.Destination())
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "received request for ", request.Destination())
+	}
 
 	if h.xdrive {
 		if request.Command != protocol.RequestCommandMux && request.Command != protocol.RequestCommandRvs {

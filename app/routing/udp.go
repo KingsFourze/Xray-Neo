@@ -84,7 +84,9 @@ func (v *UDPDispatcher) getLink(ctx context.Context, dest net.Destination) (*udp
 		}
 	}
 
-	errors.LogInfo(ctx, "establishing new connection for ", dest)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "establishing new connection for ", dest)
+	}
 
 	ctx, cancel := context.WithCancel(ctx)
 
@@ -107,17 +109,23 @@ func (v *UDPDispatcher) getLink(ctx context.Context, dest net.Destination) (*udp
 
 func (v *UDPDispatcher) Dispatch(ctx context.Context, destination net.Destination, payload *buf.Buffer) error {
 	// TODO: Add user to destString
-	errors.LogDebug(ctx, "dispatch request to: ", destination)
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "dispatch request to: ", destination)
+	}
 
 	conn, err := v.getLink(ctx, destination)
 	if err != nil {
 		payload.Release()
-		errors.LogInfoInner(ctx, err, "failed to get inbound")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "failed to get inbound")
+		}
 		return err
 	}
 	if outputStream := conn.link.Writer; outputStream != nil {
 		if err := outputStream.WriteMultiBuffer(buf.MultiBuffer{payload}); err != nil {
-			errors.LogInfoInner(ctx, err, "failed to write first UDP payload")
+			if errors.InfoEnabled() {
+				errors.LogInfoInner(ctx, err, "failed to write first UDP payload")
+			}
 			conn.Close()
 			return err
 		}
@@ -141,9 +149,13 @@ func handleUDPInput(ctx context.Context, conn *udpConnEntry, dest net.Destinatio
 		mb, err := input.ReadMultiBuffer()
 		if err != nil {
 			if conn.closed.Load() {
-				errors.LogDebugInner(ctx, err, "UDP input closed locally")
+				if errors.DebugEnabled() {
+					errors.LogDebugInner(ctx, err, "UDP input closed locally")
+				}
 			} else if !goerrors.Is(err, io.EOF) {
-				errors.LogInfoInner(ctx, err, "failed to handle UDP input")
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(ctx, err, "failed to handle UDP input")
+				}
 			}
 			return
 		}

@@ -351,7 +351,9 @@ func (d *dialer) Dial(ctx context.Context, dest net.Destination) (stat.Connectio
 		sessionId = transportConfiguration.GenerateSessionID()
 	}
 
-	errors.LogInfo(ctx, fmt.Sprintf("XHTTP is dialing to %s, mode %s, HTTP version %s, host %s", dest, mode, httpVersion, requestURL.Host))
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, fmt.Sprintf("XHTTP is dialing to %s, mode %s, HTTP version %s, host %s", dest, mode, httpVersion, requestURL.Host))
+	}
 
 	requestURL2 := requestURL
 	httpClient2 := httpClient
@@ -402,7 +404,9 @@ func (d *dialer) Dial(ctx context.Context, dest net.Destination) (stat.Connectio
 		if err != nil {
 			return nil, err
 		}
-		errors.LogInfo(ctx, fmt.Sprintf("XHTTP is downloading from %s, mode %s, HTTP version %s, host %s", dest2, "stream-down", httpVersion2, requestURL2.Host))
+		if errors.InfoEnabled() {
+			errors.LogInfo(ctx, fmt.Sprintf("XHTTP is downloading from %s, mode %s, HTTP version %s, host %s", dest2, "stream-down", httpVersion2, requestURL2.Host))
+		}
 	}
 
 	if xmuxClient != nil {
@@ -525,7 +529,9 @@ func (d *dialer) Dial(ctx context.Context, dest net.Destination) (stat.Connectio
 					if err != nil {
 						buf.ReleaseMulti(chunk)
 						buf.ReleaseMulti(remainder)
-						errors.LogInfoInner(ctx, err, "failed to get upload client")
+						if errors.InfoEnabled() {
+							errors.LogInfoInner(ctx, err, "failed to get upload client")
+						}
 						uploadPipeReader.Interrupt()
 						return
 					}
@@ -541,7 +547,9 @@ func (d *dialer) Dial(ctx context.Context, dest net.Destination) (stat.Connectio
 					)
 					wroteRequest.Close()
 					if err != nil {
-						errors.LogInfoInner(ctx, err, "failed to send upload")
+						if errors.InfoEnabled() {
+							errors.LogInfoInner(ctx, err, "failed to send upload")
+						}
 						uploadPipeReader.Interrupt()
 						doSplit.Store(false)
 					}

@@ -145,7 +145,9 @@ func (t *LinuxTun) ConfigureSystemDNS(ctx context.Context, inboundTag string) er
 	}
 
 	t.systemDNSSet = true
-	errors.LogInfo(ctx, "[tun] system DNS set to ", address.String(), " on ", iface)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "[tun] system DNS set to ", address.String(), " on ", iface)
+	}
 	return nil
 }
 
@@ -190,7 +192,9 @@ func (t *LinuxTun) unsetSystemDNS() {
 	}
 
 	if err := t.revertSystemDNS(); err != nil {
-		errors.LogInfoInner(context.Background(), err, "[tun] failed to revert system DNS; per-link settings may remain until revert succeeds")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(context.Background(), err, "[tun] failed to revert system DNS; per-link settings may remain until revert succeeds")
+		}
 	}
 }
 
@@ -476,13 +480,17 @@ func (t *LinuxTun) unsetSystemRoutes() error {
 func (t *LinuxTun) monitorRouteChanges() {
 	routeCh := make(chan netlink.RouteUpdate)
 	if err := netlink.RouteSubscribe(routeCh, t.routeMonitorStop); err != nil {
-		errors.LogInfoInner(context.Background(), err, "[tun] failed to subscribe route changes")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(context.Background(), err, "[tun] failed to subscribe route changes")
+		}
 		return
 	}
 
 	linkCh := make(chan netlink.LinkUpdate)
 	if err := netlink.LinkSubscribe(linkCh, t.routeMonitorStop); err != nil {
-		errors.LogInfoInner(context.Background(), err, "[tun] failed to subscribe link changes")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(context.Background(), err, "[tun] failed to subscribe link changes")
+		}
 		return
 	}
 

@@ -238,7 +238,9 @@ func (w *VisionReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
 			*withinPaddingBuffers = false
 			*switchToDirectCopy = true
 		} else {
-			errors.LogDebug(w.ctx, "XtlsRead unknown command ", *currentCommand, buffer.Len())
+			if errors.DebugEnabled() {
+				errors.LogDebug(w.ctx, "XtlsRead unknown command ", *currentCommand, buffer.Len())
+			}
 		}
 	}
 	if w.trafficState.NumberOfPacketToFilter > 0 {
@@ -482,7 +484,9 @@ func ReshapeMultiBuffer(ctx context.Context, buffer buf.MultiBuffer) buf.MultiBu
 		buffer[i] = nil
 	}
 	buffer = buffer[:0]
-	errors.LogDebug(ctx, "ReshapeMultiBuffer ", toPrint)
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "ReshapeMultiBuffer ", toPrint)
+	}
 	return mb2
 }
 
@@ -496,13 +500,17 @@ func XtlsPadding(b *buf.Buffer, command byte, userUUID *[]byte, longPadding bool
 	if contentLen < int32(testseed[0]) && longPadding {
 		l, err := rand.Int(rand.Reader, big.NewInt(int64(testseed[1])))
 		if err != nil {
-			errors.LogDebugInner(ctx, err, "failed to generate padding")
+			if errors.DebugEnabled() {
+				errors.LogDebugInner(ctx, err, "failed to generate padding")
+			}
 		}
 		paddingLen = int32(l.Int64()) + int32(testseed[2]) - contentLen
 	} else {
 		l, err := rand.Int(rand.Reader, big.NewInt(int64(testseed[3])))
 		if err != nil {
-			errors.LogDebugInner(ctx, err, "failed to generate padding")
+			if errors.DebugEnabled() {
+				errors.LogDebugInner(ctx, err, "failed to generate padding")
+			}
 		}
 		paddingLen = int32(l.Int64())
 	}
@@ -521,7 +529,9 @@ func XtlsPadding(b *buf.Buffer, command byte, userUUID *[]byte, longPadding bool
 		b = nil
 	}
 	newbuffer.Extend(paddingLen)
-	errors.LogDebug(ctx, "XtlsPadding ", contentLen, " ", paddingLen, " ", command)
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "XtlsPadding ", contentLen, " ", paddingLen, " ", command)
+	}
 	return newbuffer
 }
 
@@ -568,7 +578,9 @@ func XtlsUnpadding(b *buf.Buffer, s *TrafficState, isUplink bool, ctx context.Co
 				*remainingPadding = int32(data) << 8
 			case 1:
 				*remainingPadding = *remainingPadding | int32(data)
-				errors.LogDebug(ctx, "Xtls Unpadding new block, content ", *remainingContent, " padding ", *remainingPadding, " command ", *currentCommand)
+				if errors.DebugEnabled() {
+					errors.LogDebug(ctx, "Xtls Unpadding new block, content ", *remainingContent, " padding ", *remainingPadding, " command ", *currentCommand)
+				}
 			}
 			*remainingCommand--
 		} else if *remainingContent > 0 {
@@ -627,11 +639,15 @@ func XtlsFilterTls(buffer buf.MultiBuffer, trafficState *TrafficState, ctx conte
 					cipherSuite := b.BytesRange(43+sessionIdLen+1, 43+sessionIdLen+3)
 					trafficState.Cipher = uint16(cipherSuite[0])<<8 | uint16(cipherSuite[1])
 				} else {
-					errors.LogDebug(ctx, "XtlsFilterTls short server hello, tls 1.2 or older? ", b.Len(), " ", trafficState.RemainingServerHello)
+					if errors.DebugEnabled() {
+						errors.LogDebug(ctx, "XtlsFilterTls short server hello, tls 1.2 or older? ", b.Len(), " ", trafficState.RemainingServerHello)
+					}
 				}
 			} else if bytes.Equal(TlsClientHandShakeStart, startsBytes[:2]) && startsBytes[5] == TlsHandshakeTypeClientHello {
 				trafficState.IsTLS = true
-				errors.LogDebug(ctx, "XtlsFilterTls found tls client hello! ", buffer.Len())
+				if errors.DebugEnabled() {
+					errors.LogDebug(ctx, "XtlsFilterTls found tls client hello! ", buffer.Len())
+				}
 			}
 		}
 		if trafficState.RemainingServerHello > 0 {
@@ -647,18 +663,26 @@ func XtlsFilterTls(buffer buf.MultiBuffer, trafficState *TrafficState, ctx conte
 				} else if v != "TLS_AES_128_CCM_8_SHA256" {
 					trafficState.EnableXtls = true
 				}
-				errors.LogDebug(ctx, "XtlsFilterTls found tls 1.3! ", b.Len(), " ", v)
+				if errors.DebugEnabled() {
+					errors.LogDebug(ctx, "XtlsFilterTls found tls 1.3! ", b.Len(), " ", v)
+				}
 				trafficState.NumberOfPacketToFilter = 0
 				return
 			} else if trafficState.RemainingServerHello <= 0 {
-				errors.LogDebug(ctx, "XtlsFilterTls found tls 1.2! ", b.Len())
+				if errors.DebugEnabled() {
+					errors.LogDebug(ctx, "XtlsFilterTls found tls 1.2! ", b.Len())
+				}
 				trafficState.NumberOfPacketToFilter = 0
 				return
 			}
-			errors.LogDebug(ctx, "XtlsFilterTls inconclusive server hello ", b.Len(), " ", trafficState.RemainingServerHello)
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "XtlsFilterTls inconclusive server hello ", b.Len(), " ", trafficState.RemainingServerHello)
+			}
 		}
 		if trafficState.NumberOfPacketToFilter <= 0 {
-			errors.LogDebug(ctx, "XtlsFilterTls stop filtering", buffer.Len())
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "XtlsFilterTls stop filtering", buffer.Len())
+			}
 		}
 	}
 }
@@ -760,7 +784,9 @@ func CopyRawConnIfExist(ctx context.Context, readerConn net.Conn, writerConn net
 			}
 		}
 		if splice {
-			errors.LogDebug(ctx, "CopyRawConn splice")
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "CopyRawConn splice")
+			}
 			statWriter, _ := writer.(*buf.SizeStatWriter)
 			//runtime.Gosched() // necessary
 			timer.SetTimeout(24 * time.Hour) // prevent leak, just in case
@@ -808,7 +834,9 @@ func CopyRawConnIfExist(ctx context.Context, readerConn net.Conn, writerConn net
 }
 
 func readV(ctx context.Context, reader buf.Reader, writer buf.Writer, timer signal.ActivityUpdater, readCounter stats.Counter) error {
-	errors.LogDebug(ctx, "CopyRawConn (maybe) readv")
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "CopyRawConn (maybe) readv")
+	}
 	if err := buf.Copy(reader, writer, buf.UpdateActivity(timer), buf.AddToStatCounter(readCounter)); err != nil {
 		return errors.New("failed to process response").Base(err)
 	}

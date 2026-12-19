@@ -86,7 +86,9 @@ func applyOutboundSocketOptions(network string, address string, fd uintptr, conf
 	if len(config.CustomSockopt) > 0 {
 		for _, custom := range config.CustomSockopt {
 			if custom.System != "" && custom.System != runtime.GOOS {
-				errors.LogDebug(context.Background(), "CustomSockopt system not match: ", "want ", custom.System, " got ", runtime.GOOS)
+				if errors.DebugEnabled() {
+					errors.LogDebug(context.Background(), "CustomSockopt system not match: ", "want ", custom.System, " got ", runtime.GOOS)
+				}
 				continue
 			}
 			// Skip unwanted network type
@@ -147,7 +149,9 @@ func applyInboundSocketOptions(network string, fd uintptr, config *SocketConfig)
 	if len(config.CustomSockopt) > 0 {
 		for _, custom := range config.CustomSockopt {
 			if custom.System != "" && custom.System != runtime.GOOS {
-				errors.LogDebug(context.Background(), "CustomSockopt system not match: ", "want ", custom.System, " got ", runtime.GOOS)
+				if errors.DebugEnabled() {
+					errors.LogDebug(context.Background(), "CustomSockopt system not match: ", "want ", custom.System, " got ", runtime.GOOS)
+				}
 				continue
 			}
 			// Skip unwanted network type

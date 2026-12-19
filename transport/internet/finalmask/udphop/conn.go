@@ -136,7 +136,9 @@ func (c *udpHopConn) hop() {
 		if err != nil {
 			c.addr.IP = oldIP
 			c.addr.Port = oldPort
-			errors.LogErrorInner(context.Background(), err, "hop err")
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(context.Background(), err, "hop err")
+			}
 			return
 		}
 		if c.ctx.Err() != nil {
@@ -176,7 +178,9 @@ func (c *udpHopConn) recv(conn net.PacketConn) {
 				}
 				continue
 			}
-			errors.LogErrorInner(context.Background(), err, "recv err")
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(context.Background(), err, "recv err")
+			}
 			return
 		}
 		select {
@@ -206,7 +210,9 @@ func (c *udpHopConn) WriteTo(p []byte, addr net.Addr) (n int, err error) {
 	c.mu.RUnlock()
 	_, err = conn.WriteTo(p, &remote)
 	if err != nil {
-		errors.LogErrorInner(context.Background(), err, "send err")
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(context.Background(), err, "send err")
+		}
 		return 0, err
 	}
 	return len(p), nil

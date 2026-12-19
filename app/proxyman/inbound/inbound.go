@@ -38,7 +38,9 @@ func (m *Manager) AddHandler(ctx context.Context, handler *AlwaysOnInboundHandle
 		m.access.Unlock()
 		if existing != handler {
 			if err := handler.Close(); err != nil {
-				errors.LogWarningInner(ctx, err, "failed to close handler ", tag)
+				if errors.WarningEnabled() {
+					errors.LogWarningInner(ctx, err, "failed to close handler ", tag)
+				}
 			}
 		}
 		return errors.New("existing tag found: " + tag)
@@ -59,7 +61,9 @@ func (m *Manager) AddHandler(ctx context.Context, handler *AlwaysOnInboundHandle
 				m.untaggedHandlers = m.untaggedHandlers[:len(m.untaggedHandlers)-1]
 			}
 			if err := handler.Close(); err != nil {
-				errors.LogWarningInner(ctx, err, "failed to close handler ", tag)
+				if errors.WarningEnabled() {
+					errors.LogWarningInner(ctx, err, "failed to close handler ", tag)
+				}
 			}
 			return err
 		}
@@ -91,7 +95,9 @@ func (m *Manager) RemoveHandler(ctx context.Context, tag string) error {
 
 	if handler, found := m.taggedHandlers[tag]; found {
 		if err := handler.Close(); err != nil {
-			errors.LogWarningInner(ctx, err, "failed to close handler ", tag)
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(ctx, err, "failed to close handler ", tag)
+			}
 		}
 		delete(m.taggedHandlers, tag)
 		return nil

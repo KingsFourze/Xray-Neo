@@ -68,7 +68,9 @@ func (c *DefaultDialerClient) OpenStream(ctx context.Context, url string, sessio
 	req, err := http.NewRequestWithContext(reqCtx, method, url, body)
 	if err != nil {
 		cancelReq()
-		errors.LogInfoInner(ctx, err, "failed to create HTTP request for "+url)
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "failed to create HTTP request for "+url)
+		}
 		return nil, nil, nil, err
 	}
 	c.transportConfig.FillStreamRequest(req, sessionId, "")
@@ -79,7 +81,9 @@ func (c *DefaultDialerClient) OpenStream(ctx context.Context, url string, sessio
 		if err != nil {
 			if !uploadOnly { // stream-down is enough
 				c.closed.Store(true)
-				errors.LogInfoInner(ctx, err, "failed to "+method+" "+url)
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(ctx, err, "failed to "+method+" "+url)
+				}
 			}
 			gotConn.Close()
 			common.Close(body)
@@ -87,7 +91,9 @@ func (c *DefaultDialerClient) OpenStream(ctx context.Context, url string, sessio
 			return
 		}
 		if resp.StatusCode != 200 && !uploadOnly {
-			errors.LogInfo(ctx, "unexpected status ", resp.StatusCode)
+			if errors.InfoEnabled() {
+				errors.LogInfo(ctx, "unexpected status ", resp.StatusCode)
+			}
 		}
 		if resp.StatusCode != 200 || uploadOnly { // stream-up
 			io.Copy(io.Discard, resp.Body)

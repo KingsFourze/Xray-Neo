@@ -137,7 +137,9 @@ func (c *Client) Process(ctx context.Context, link *buf.Link) error {
 
 	defer func() {
 		if err := conn.Close(); err != nil {
-			errors.LogInfoInner(ctx, err, "failed to closed connection")
+			if errors.InfoEnabled() {
+				errors.LogInfoInner(ctx, err, "failed to closed connection")
+			}
 		}
 	}()
 

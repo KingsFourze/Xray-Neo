@@ -32,13 +32,17 @@ func (updater *InterfaceUpdater) Update() {
 
 	got, err := findOutboundInterface(updater.tunIndex, updater.fixedName)
 	if err != nil {
-		errors.LogInfoInner(context.Background(), err, "[tun] failed to update interface")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(context.Background(), err, "[tun] failed to update interface")
+		}
 		updater.iface = nil
 		return
 	}
 
 	if got == nil {
-		errors.LogInfo(context.Background(), "[tun] failed to update interface > got == nil")
+		if errors.InfoEnabled() {
+			errors.LogInfo(context.Background(), "[tun] failed to update interface > got == nil")
+		}
 		updater.iface = nil
 		return
 	}
@@ -48,7 +52,9 @@ func (updater *InterfaceUpdater) Update() {
 	}
 
 	updater.iface = got
-	errors.LogInfo(context.Background(), "[tun] update interface ", got.Name, " ", got.Index)
+	if errors.InfoEnabled() {
+		errors.LogInfo(context.Background(), "[tun] update interface ", got.Name, " ", got.Index)
+	}
 }
 
 // ParseGUID parses a canonical textual GUID, as in

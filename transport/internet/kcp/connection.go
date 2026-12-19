@@ -205,7 +205,9 @@ type Connection struct {
 
 // NewConnection create a new KCP connection between local and remote.
 func NewConnection(meta ConnMetadata, writer io.Writer, closer io.Closer, config *Config) *Connection {
-	errors.LogInfo(context.Background(), "#", meta.Conversation, " creating connection to ", meta.RemoteAddr)
+	if errors.InfoEnabled() {
+		errors.LogInfo(context.Background(), "#", meta.Conversation, " creating connection to ", meta.RemoteAddr)
+	}
 
 	conn := &Connection{
 		meta:       meta,
@@ -432,7 +434,9 @@ func (c *Connection) SetState(state State) {
 	current := c.Elapsed()
 	atomic.StoreInt32((*int32)(&c.state), int32(state))
 	atomic.StoreUint32(&c.stateBeginTime, current)
-	errors.LogDebug(context.Background(), "#", c.meta.Conversation, " entering state ", state, " at ", current)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "#", c.meta.Conversation, " entering state ", state, " at ", current)
+	}
 
 	switch state {
 	case StateReadyToClose:
@@ -476,7 +480,9 @@ func (c *Connection) Close() error {
 		c.SetState(StateTerminated)
 	}
 
-	errors.LogInfo(context.Background(), "#", c.meta.Conversation, " closing connection to ", c.meta.RemoteAddr)
+	if errors.InfoEnabled() {
+		errors.LogInfo(context.Background(), "#", c.meta.Conversation, " closing connection to ", c.meta.RemoteAddr)
+	}
 
 	return nil
 }
@@ -532,7 +538,9 @@ func (c *Connection) Terminate() {
 	if c == nil {
 		return
 	}
-	errors.LogInfo(context.Background(), "#", c.meta.Conversation, " terminating connection to ", c.RemoteAddr())
+	if errors.InfoEnabled() {
+		errors.LogInfo(context.Background(), "#", c.meta.Conversation, " terminating connection to ", c.RemoteAddr())
+	}
 
 	// v.SetState(StateTerminated)
 	c.dataInput.Signal()
@@ -620,7 +628,9 @@ func (c *Connection) flush() {
 	}
 
 	if c.State() == StateTerminating {
-		errors.LogDebug(context.Background(), "#", c.meta.Conversation, " sending terminating cmd.")
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "#", c.meta.Conversation, " sending terminating cmd.")
+		}
 		c.Ping(current, CommandTerminate)
 
 		if current-atomic.LoadUint32(&c.stateBeginTime) > 8000 {

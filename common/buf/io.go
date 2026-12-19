@@ -126,7 +126,9 @@ func NewReader(reader io.Reader) Reader {
 		if sc, ok := reader.(syscall.Conn); ok {
 			rawConn, err := sc.SyscallConn()
 			if err != nil {
-				errors.LogInfoInner(context.Background(), err, "failed to get sysconn")
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(context.Background(), err, "failed to get sysconn")
+				}
 			} else {
 				var counter stats.Counter
 

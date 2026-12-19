@@ -48,10 +48,14 @@ func ListenTCP(ctx context.Context, address net.Address, port net.Port, streamSe
 	if err != nil {
 		return nil, errors.New("failed to listen ", addr.Network(), " on ", address, ":", port).Base(err)
 	}
-	errors.LogInfo(ctx, "listening ", addr.Network(), " on ", address, ":", port)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "listening ", addr.Network(), " on ", address, ":", port)
+	}
 
 	if streamSettings.SocketSettings != nil && streamSettings.SocketSettings.AcceptProxyProtocol {
-		errors.LogWarning(ctx, "accepting PROXY protocol")
+		if errors.WarningEnabled() {
+			errors.LogWarning(ctx, "accepting PROXY protocol")
+		}
 	}
 
 	l.listener = listener
@@ -89,7 +93,9 @@ func (v *Listener) keepAccepting() {
 			if strings.Contains(errStr, "closed") {
 				break
 			}
-			errors.LogWarningInner(v.ctx, err, "failed to accepted raw connections")
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(v.ctx, err, "failed to accepted raw connections")
+			}
 			if strings.Contains(errStr, "too many") {
 				time.Sleep(time.Millisecond * 500)
 			}
@@ -112,7 +118,9 @@ func (v *Listener) handle(conn net.Conn) {
 		realityConn, err := reality.Server(ctx, conn, v.realityConfig)
 		if err != nil {
 			_ = closeRaw()
-			errors.LogInfo(ctx, err.Error())
+			if errors.InfoEnabled() {
+				errors.LogInfo(ctx, err.Error())
+			}
 			return
 		}
 		conn = realityConn

@@ -120,13 +120,17 @@ func parseQuery(b []byte) (id uint16, qType dnsmessage.Type, domain string, ok b
 	var parser dnsmessage.Parser
 	header, err := parser.Start(b)
 	if err != nil {
-		errors.LogInfoInner(context.Background(), err, "parser start")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(context.Background(), err, "parser start")
+		}
 		return
 	}
 	id = header.ID
 	q, err := parser.Question()
 	if err != nil {
-		errors.LogInfoInner(context.Background(), err, "question")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(context.Background(), err, "question")
+		}
 		return
 	}
 	qType = q.Type
@@ -170,7 +174,9 @@ func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
 		dest.Port = h.rewriteServer.Port
 	}
 
-	errors.LogInfo(ctx, "handling DNS traffic to ", dest)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "handling DNS traffic to ", dest)
+	}
 
 	conn := &outboundConn{
 		dialer: func() (stat.Connection, error) {
@@ -259,17 +265,23 @@ func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
 			switch action {
 			case RuleAction_Drop:
 				b.Release()
-				errors.LogInfo(ctx, "blocked type ", qType, " query for domain ", domain)
+				if errors.InfoEnabled() {
+					errors.LogInfo(ctx, "blocked type ", qType, " query for domain ", domain)
+				}
 			case RuleAction_Return:
 				b.Release()
-				errors.LogInfo(ctx, "rejected type ", qType, " query for domain ", domain)
+				if errors.InfoEnabled() {
+					errors.LogInfo(ctx, "rejected type ", qType, " query for domain ", domain)
+				}
 				if err := h.rejectNonIPQuery(id, qType, domain, writer, rCode); err != nil {
 					return err
 				}
 			case RuleAction_Hijack:
 				b.Release()
 				if qType != dnsmessage.TypeA && qType != dnsmessage.TypeAAAA {
-					errors.LogError(ctx, "can only hijack A/AAAA records")
+					if errors.ErrorEnabled() {
+						errors.LogError(ctx, "can only hijack A/AAAA records")
+					}
 					if err := h.rejectNonIPQuery(id, qType, domain, writer, rCode); err != nil {
 						return err
 					}
@@ -335,7 +347,9 @@ func (h *Handler) handleIPQuery(ctx context.Context, id uint16, qType dnsmessage
 
 	rCode := dns.RCodeFromError(err)
 	if rCode == 0 && len(ips) == 0 && !go_errors.Is(err, dns.ErrEmptyResponse) {
-		errors.LogInfoInner(ctx, err, "ip query")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "ip query")
+		}
 		return
 	}
 
@@ -381,7 +395,9 @@ func (h *Handler) handleIPQuery(ctx context.Context, id uint16, qType dnsmessage
 	}
 	msgBytes, err := builder.Finish()
 	if err != nil {
-		errors.LogInfoInner(context.Background(), err, "pack message")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(context.Background(), err, "pack message")
+		}
 		b.Release()
 		timer.SetTimeout(0)
 		return
@@ -389,13 +405,17 @@ func (h *Handler) handleIPQuery(ctx context.Context, id uint16, qType dnsmessage
 	if len(msgBytes) > buf.Size {
 		b.Release()
 		timer.SetTimeout(0)
-		errors.LogError(context.Background(), "DNS response message too large")
+		if errors.ErrorEnabled() {
+			errors.LogError(context.Background(), "DNS response message too large")
+		}
 		return
 	}
 	b.Resize(0, int32(len(msgBytes)))
 
 	if err := writer.WriteMessage(b); err != nil {
-		errors.LogInfoInner(context.Background(), err, "write IP answer")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(context.Background(), err, "write IP answer")
+		}
 		timer.SetTimeout(0)
 	}
 }
@@ -423,21 +443,27 @@ func (h *Handler) rejectNonIPQuery(id uint16, qType dnsmessage.Type, domain stri
 		Type:  qType,
 	})
 	if err != nil {
-		errors.LogInfo(context.Background(), "unexpected domain ", domain, " when building reject message: ", err)
+		if errors.InfoEnabled() {
+			errors.LogInfo(context.Background(), "unexpected domain ", domain, " when building reject message: ", err)
+		}
 		b.Release()
 		return err
 	}
 
 	msgBytes, err := builder.Finish()
 	if err != nil {
-		errors.LogInfoInner(context.Background(), err, "pack reject message")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(context.Background(), err, "pack reject message")
+		}
 		b.Release()
 		return err
 	}
 	b.Resize(0, int32(len(msgBytes)))
 
 	if err := writer.WriteMessage(b); err != nil {
-		errors.LogInfoInner(context.Background(), err, "write reject answer")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(context.Background(), err, "write reject answer")
+		}
 		return err
 	}
 	return nil
@@ -472,7 +498,9 @@ func (c *outboundConn) Write(b []byte) (int, error) {
 	if c.conn == nil {
 		if err := c.dial(); err != nil {
 			c.access.Unlock()
-			errors.LogWarningInner(context.Background(), err, "failed to dial outbound connection")
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(context.Background(), err, "failed to dial outbound connection")
+			}
 			return 0, err
 		}
 	}

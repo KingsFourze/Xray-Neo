@@ -71,7 +71,9 @@ func (o *Observer) background() {
 		}
 
 		if len(outbounds) == 0 {
-			errors.LogWarning(o.ctx, "no outbound matches subjectSelector ", o.config.SubjectSelector)
+			if errors.WarningEnabled() {
+				errors.LogWarning(o.ctx, "no outbound matches subjectSelector ", o.config.SubjectSelector)
+			}
 			if !o.sleep(sleepTime) {
 				return
 			}
@@ -179,10 +181,14 @@ func (o *Observer) probe(outbound string) ProbeResult {
 	GETTime := time.Since(startTime)
 	if err != nil {
 		errorMessage := "the outbound " + outbound + " is dead: GET request failed:" + err.Error() + "with outbound handler report underlying connection failed"
-		errors.LogInfoInner(o.ctx, errorCollectorForRequest.UnderlyingError(), errorMessage)
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(o.ctx, errorCollectorForRequest.UnderlyingError(), errorMessage)
+		}
 		return ProbeResult{Alive: false, LastErrorReason: errorMessage}
 	}
-	errors.LogInfo(o.ctx, "the outbound ", outbound, " is alive:", GETTime.Seconds())
+	if errors.InfoEnabled() {
+		errors.LogInfo(o.ctx, "the outbound ", outbound, " is alive:", GETTime.Seconds())
+	}
 	return ProbeResult{Alive: true, Delay: GETTime.Milliseconds()}
 }
 

@@ -117,7 +117,9 @@ func (h *Handler) process(ctx context.Context, link *buf.Link, command protocol.
 	}
 
 	target := ob.Target
-	errors.LogInfo(ctx, "tunneling request to ", target, " via ", rec.Destination.NetAddr())
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "tunneling request to ", target, " via ", rec.Destination.NetAddr())
+	}
 
 	singleXUDP := target.Network == net.Network_UDP && target.Port != 53 && target.Port != 443
 	request := &protocol.RequestHeader{

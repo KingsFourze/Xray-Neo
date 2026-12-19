@@ -88,15 +88,21 @@ func NewClient(ctx context.Context, conf *DeviceConfig) (*Handler, error) {
 
 	kernelTunSupported, err := KernelTunSupported()
 	if err != nil {
-		errors.LogWarningInner(context.Background(), err, "Failed to check kernel TUN support")
+		if errors.WarningEnabled() {
+			errors.LogWarningInner(context.Background(), err, "Failed to check kernel TUN support")
+		}
 	}
 	var tun tun.Device
 	var tnet *Net
 	if !conf.NoKernelTun && kernelTunSupported {
-		errors.LogWarning(context.Background(), "Using kernel TUN")
+		if errors.WarningEnabled() {
+			errors.LogWarning(context.Background(), "Using kernel TUN")
+		}
 		tun, tnet, err = createKernelTun(localAddresses, dnses, int(conf.Mtu))
 	} else {
-		errors.LogWarning(context.Background(), "Using built-in TCP/IP stack")
+		if errors.WarningEnabled() {
+			errors.LogWarning(context.Background(), "Using built-in TCP/IP stack")
+		}
 		tun, tnet, err = CreateNetTUN(ctx, localAddresses, dnses, int(conf.Mtu), nil)
 	}
 	if err != nil {
@@ -107,12 +113,18 @@ func NewClient(ctx context.Context, conf *DeviceConfig) (*Handler, error) {
 	bind := &bind{}
 	logger := &device.Logger{
 		Verbosef: func(format string, args ...any) {
+			if !log.Enabled(log.Severity_Debug) {
+				return
+			}
 			log.Record(&log.GeneralMessage{
 				Severity: log.Severity_Debug,
 				Content:  fmt.Sprintf(format, args...),
 			})
 		},
 		Errorf: func(format string, args ...any) {
+			if !log.Enabled(log.Severity_Error) {
+				return
+			}
 			log.Record(&log.GeneralMessage{
 				Severity: log.Severity_Error,
 				Content:  fmt.Sprintf(format, args...),

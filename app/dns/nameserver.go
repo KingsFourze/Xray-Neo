@@ -165,9 +165,13 @@ func NewClient(
 	if len(clientIP) > 0 {
 		switch ns.Address.Address.GetAddress().(type) {
 		case *net.IPOrDomain_Domain:
-			errors.LogInfo(ctx, "DNS: client ", ns.Address.Address.GetDomain(), " uses clientIP ", clientIP.String())
+			if errors.InfoEnabled() {
+				errors.LogInfo(ctx, "DNS: client ", ns.Address.Address.GetDomain(), " uses clientIP ", clientIP.String())
+			}
 		case *net.IPOrDomain_Ip:
-			errors.LogInfo(ctx, "DNS: client ", net.IP(ns.Address.Address.GetIp()), " uses clientIP ", clientIP.String())
+			if errors.InfoEnabled() {
+				errors.LogInfo(ctx, "DNS: client ", net.IP(ns.Address.Address.GetIp()), " uses clientIP ", clientIP.String())
+			}
 		}
 	}
 
@@ -228,7 +232,9 @@ func (c *Client) QueryIP(ctx context.Context, domain string, option dns.IPOption
 
 	if c.expectedIPs != nil && !c.actPrior {
 		ips, _ = c.expectedIPs.FilterIPs(ips)
-		errors.LogDebug(context.Background(), "domain ", domain, " expectedIPs ", ips, " matched at server ", c.Name())
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "domain ", domain, " expectedIPs ", ips, " matched at server ", c.Name())
+		}
 		if len(ips) == 0 {
 			return nil, 0, dns.ErrEmptyResponse
 		}
@@ -236,7 +242,9 @@ func (c *Client) QueryIP(ctx context.Context, domain string, option dns.IPOption
 
 	if c.unexpectedIPs != nil && !c.actUnprior {
 		_, ips = c.unexpectedIPs.FilterIPs(ips)
-		errors.LogDebug(context.Background(), "domain ", domain, " unexpectedIPs ", ips, " matched at server ", c.Name())
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "domain ", domain, " unexpectedIPs ", ips, " matched at server ", c.Name())
+		}
 		if len(ips) == 0 {
 			return nil, 0, dns.ErrEmptyResponse
 		}
@@ -246,7 +254,9 @@ func (c *Client) QueryIP(ctx context.Context, domain string, option dns.IPOption
 		ipsNew, _ := c.expectedIPs.FilterIPs(ips)
 		if len(ipsNew) > 0 {
 			ips = ipsNew
-			errors.LogDebug(context.Background(), "domain ", domain, " priorIPs ", ips, " matched at server ", c.Name())
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "domain ", domain, " priorIPs ", ips, " matched at server ", c.Name())
+			}
 		}
 	}
 
@@ -254,7 +264,9 @@ func (c *Client) QueryIP(ctx context.Context, domain string, option dns.IPOption
 		_, ipsNew := c.unexpectedIPs.FilterIPs(ips)
 		if len(ipsNew) > 0 {
 			ips = ipsNew
-			errors.LogDebug(context.Background(), "domain ", domain, " unpriorIPs ", ips, " matched at server ", c.Name())
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "domain ", domain, " unpriorIPs ", ips, " matched at server ", c.Name())
+			}
 		}
 	}
 

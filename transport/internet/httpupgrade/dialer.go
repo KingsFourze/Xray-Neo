@@ -61,7 +61,9 @@ func dialhttpUpgrade(ctx context.Context, dest net.Destination, streamSettings *
 
 	pconn, err := streamSettings.FinalMask.DialTCP(ctx, dest)
 	if err != nil {
-		errors.LogErrorInner(ctx, err, "failed to dial to ", dest)
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(ctx, err, "failed to dial to ", dest)
+		}
 		return nil, err
 	}
 
@@ -145,7 +147,9 @@ func AddHeader(header http.Header, key, value string) {
 }
 
 func Dial(ctx context.Context, dest net.Destination, streamSettings *internet.MemoryStreamConfig) (stat.Connection, error) {
-	errors.LogInfo(ctx, "creating connection to ", dest)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "creating connection to ", dest)
+	}
 
 	conn, err := dialhttpUpgrade(ctx, dest, streamSettings)
 	if err != nil {

@@ -77,14 +77,18 @@ func Listen(ctx context.Context, address net.Address, port net.Port, streamSetti
 			l.Close()
 			return nil, err
 		}
-		errors.LogInfo(ctx, "listening UDP for MASQUE over HTTP/3 on ", address, ":", port)
+		if errors.InfoEnabled() {
+			errors.LogInfo(ctx, "listening UDP for MASQUE over HTTP/3 on ", address, ":", port)
+		}
 	}
 	if h2 {
 		if err := l.listenHTTP2(ctx, address, port, streamSettings, tlsConfig); err != nil {
 			l.Close()
 			return nil, err
 		}
-		errors.LogInfo(ctx, "listening TCP for MASQUE over HTTP/2 on ", address, ":", port)
+		if errors.InfoEnabled() {
+			errors.LogInfo(ctx, "listening TCP for MASQUE over HTTP/2 on ", address, ":", port)
+		}
 	}
 	return l, nil
 }
@@ -153,7 +157,9 @@ func (l *Listener) listenHTTP3(address net.Address, port net.Port, streamSetting
 	}
 	go func() {
 		if err := l.quicServer.ServeListener(l.quicListener); err != nil && !go_errors.Is(err, quic.ErrServerClosed) && !go_errors.Is(err, http.ErrServerClosed) {
-			errors.LogErrorInner(l.ctx, err, "failed to serve MASQUE over HTTP/3")
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(l.ctx, err, "failed to serve MASQUE over HTTP/3")
+			}
 		}
 	}()
 	return nil
@@ -179,7 +185,9 @@ func (l *Listener) acceptHTTP2(config *gotls.Config) {
 			if l.ctx.Err() != nil || strings.Contains(err.Error(), "closed") {
 				return
 			}
-			errors.LogWarningInner(l.ctx, err, "failed to accept MASQUE connections")
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(l.ctx, err, "failed to accept MASQUE connections")
+			}
 			if strings.Contains(err.Error(), "too many") {
 				time.Sleep(500 * time.Millisecond)
 			}
@@ -200,12 +208,16 @@ func (l *Listener) serveHTTP2Conn(conn net.Conn, config *gotls.Config) {
 	err := tlsConn.HandshakeContext(ctx)
 	cancel()
 	if err != nil {
-		errors.LogDebugInner(ctx, err, "MASQUE: TLS handshake failed")
+		if errors.DebugEnabled() {
+			errors.LogDebugInner(ctx, err, "MASQUE: TLS handshake failed")
+		}
 		tlsConn.Close()
 		return
 	}
 	if protocol := tlsConn.NegotiatedProtocol(); protocol != http2.NextProtoTLS {
-		errors.LogDebug(ctx, "MASQUE: the client negotiated ", protocol, " instead of h2")
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "MASQUE: the client negotiated ", protocol, " instead of h2")
+		}
 		tlsConn.Close()
 		return
 	}

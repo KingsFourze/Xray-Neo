@@ -77,7 +77,9 @@ func (c *Client) Process(ctx context.Context, link *buf.Link) error {
 
 	defer func() {
 		if err := conn.Close(); err != nil {
-			errors.LogInfoInner(ctx, err, "failed to closed connection")
+			if errors.InfoEnabled() {
+				errors.LogInfoInner(ctx, err, "failed to closed connection")
+			}
 		}
 	}()
 
@@ -101,7 +103,9 @@ func (c *Client) Process(ctx context.Context, link *buf.Link) error {
 	}
 
 	if err := conn.SetDeadline(time.Now().Add(p.Timeouts.Handshake)); err != nil {
-		errors.LogInfoInner(ctx, err, "failed to set deadline for handshake")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "failed to set deadline for handshake")
+		}
 	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	udpRequest, err := ClientHandshake(request, conn, conn)
@@ -116,7 +120,9 @@ func (c *Client) Process(ctx context.Context, link *buf.Link) error {
 	}
 
 	if err := conn.SetDeadline(time.Time{}); err != nil {
-		errors.LogInfoInner(ctx, err, "failed to clear deadline after handshake")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "failed to clear deadline after handshake")
+		}
 	}
 
 	ctx, cancel := context.WithCancel(ctx)

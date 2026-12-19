@@ -70,13 +70,17 @@ func getControlFunc(ctx context.Context, sockopt *SocketConfig, controllers []fu
 		return c.Control(func(fd uintptr) {
 			for _, controller := range controllers {
 				if err := controller(network, address, c); err != nil {
-					errors.LogInfoInner(ctx, err, "failed to apply external controller")
+					if errors.InfoEnabled() {
+						errors.LogInfoInner(ctx, err, "failed to apply external controller")
+					}
 				}
 			}
 
 			if sockopt != nil {
 				if err := applyInboundSocketOptions(network, fd, sockopt); err != nil {
-					errors.LogInfoInner(ctx, err, "failed to apply socket options to incoming connection")
+					if errors.InfoEnabled() {
+						errors.LogInfoInner(ctx, err, "failed to apply socket options to incoming connection")
+					}
 				}
 			}
 

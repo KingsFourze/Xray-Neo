@@ -47,7 +47,9 @@ func StartIntranet(ctx context.Context, dispatch func(context.Context, net.Desti
 			}
 			physical, link, err := open(ctx)
 			if err != nil {
-				errors.LogWarningInner(ctx, err, "failed to create intranet worker")
+				if errors.WarningEnabled() {
+					errors.LogWarningInner(ctx, err, "failed to create intranet worker")
+				}
 				continue
 			}
 			w := &intranetWorker{dispatch: dispatch}
@@ -77,7 +79,9 @@ func (w *intranetWorker) handle(ctx context.Context, dest net.Destination, link 
 			var ctl Control
 			if err := proto.Unmarshal(b.Bytes(), &ctl); err != nil {
 				buf.ReleaseMulti(mb)
-				errors.LogInfoInner(ctx, err, "failed to parse proto message")
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(ctx, err, "failed to parse proto message")
+				}
 				return nil
 			}
 			w.state.Store(int32(ctl.State))

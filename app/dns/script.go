@@ -48,7 +48,9 @@ func (e *scriptEngine) start(server *DNS) error {
 	}
 
 	e.pool = pool
-	errors.LogInfo(server.ctx, "DNS script initialized")
+	if errors.InfoEnabled() {
+		errors.LogInfo(server.ctx, "DNS script initialized")
+	}
 	return nil
 }
 

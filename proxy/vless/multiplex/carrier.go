@@ -248,7 +248,9 @@ func (c *carrier) run(ctx context.Context, accept func(context.Context, *FrameMe
 			err = frameReadError(c.readFrame(ctx, &meta, reader, accept))
 		}
 		if err != nil {
-			errors.LogInfoInner(ctx, err, "failed to process multiplex frame")
+			if errors.InfoEnabled() {
+				errors.LogInfoInner(ctx, err, "failed to process multiplex frame")
+			}
 			return
 		}
 	}

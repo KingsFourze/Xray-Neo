@@ -334,7 +334,9 @@ func (c *headerManagerConn) ReadFrom(p []byte) (n int, addr net.Addr, err error)
 			return n, addr, err
 		}
 		if n < c.headerSize {
-			errors.LogError(c.ctx, "[mask] drop packet from ", addr, " with size ", n)
+			if errors.ErrorEnabled() {
+				errors.LogError(c.ctx, "[mask] drop packet from ", addr, " with size ", n)
+			}
 			continue
 		}
 
@@ -342,7 +344,9 @@ func (c *headerManagerConn) ReadFrom(p []byte) (n int, addr net.Addr, err error)
 		for i, hc := range c.conns {
 			n, _, err = hc.ReadFrom(payload)
 			if err != nil {
-				errors.LogErrorInner(c.ctx, err, "[mask] drop packet from ", addr, " with size ", n)
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(c.ctx, err, "[mask] drop packet from ", addr, " with size ", n)
+				}
 				break
 			}
 			payload = payload[c.sizes[i] : n+c.sizes[i]]
@@ -357,7 +361,9 @@ func (c *headerManagerConn) ReadFrom(p []byte) (n int, addr net.Addr, err error)
 func (c *headerManagerConn) WriteTo(p []byte, addr net.Addr) (n int, err error) {
 	sum := c.headerSize
 	if sum+len(p) > UDPSize {
-		errors.LogError(c.ctx, "[mask] drop packet to ", addr, " with size ", len(p))
+		if errors.ErrorEnabled() {
+			errors.LogError(c.ctx, "[mask] drop packet to ", addr, " with size ", len(p))
+		}
 		return 0, nil
 	}
 
@@ -370,14 +376,18 @@ func (c *headerManagerConn) WriteTo(p []byte, addr net.Addr) (n int, err error) 
 	for i := len(c.conns) - 1; i >= 0; i-- {
 		n, err = c.conns[i].WriteTo(b[sum-c.sizes[i]:n+sum], nil)
 		if err != nil {
-			errors.LogErrorInner(c.ctx, err, "[mask] drop packet to ", addr, " with size ", len(p))
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(c.ctx, err, "[mask] drop packet to ", addr, " with size ", len(p))
+			}
 			return 0, nil
 		}
 		sum -= c.sizes[i]
 	}
 
 	if n > UDPSize {
-		errors.LogError(c.ctx, "[mask] drop packet to ", addr, " with size ", len(p))
+		if errors.ErrorEnabled() {
+			errors.LogError(c.ctx, "[mask] drop packet to ", addr, " with size ", len(p))
+		}
 		return 0, nil
 	}
 	if _, err = c.PacketConn.WriteTo(b[:n], addr); err != nil {

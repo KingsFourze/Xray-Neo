@@ -240,7 +240,9 @@ func (r *DOHResolver) worker() {
 			continue
 		}
 		if err := r.do(p); err != nil {
-			errors.LogErrorInner(context.Background(), err, "do err")
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(context.Background(), err, "do err")
+			}
 		}
 	}
 }

@@ -53,7 +53,9 @@ func (p *MetricsHandler) Start() error {
 			return err
 		}
 		p.tcpListener = TCPlistener
-		errors.LogInfo(p.ctx, "Metrics server listening on ", p.listen)
+		if errors.InfoEnabled() {
+			errors.LogInfo(p.ctx, "Metrics server listening on ", p.listen)
+		}
 
 		go p.serve(TCPlistener, server)
 	}
@@ -74,7 +76,9 @@ func (p *MetricsHandler) Start() error {
 	go p.serve(listener, server)
 
 	if err := p.ohm.RemoveHandler(p.ctx, p.tag); err != nil {
-		errors.LogInfo(p.ctx, "failed to remove existing handler")
+		if errors.InfoEnabled() {
+			errors.LogInfo(p.ctx, "failed to remove existing handler")
+		}
 	}
 
 	if err := p.ohm.AddHandler(p.ctx, &Outbound{
@@ -82,7 +86,9 @@ func (p *MetricsHandler) Start() error {
 		listener: listener,
 	}); err != nil {
 		if closeErr := p.Close(); closeErr != nil {
-			errors.LogErrorInner(p.ctx, closeErr, "failed to close metrics server after start failure")
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(p.ctx, closeErr, "failed to close metrics server after start failure")
+			}
 		}
 		return err
 	}
@@ -108,7 +114,9 @@ func (p *MetricsHandler) Close() error {
 	}
 	if p.ohm != nil && p.tag != "" {
 		if err := p.ohm.RemoveHandler(p.ctx, p.tag); err != nil {
-			errors.LogInfo(p.ctx, "failed to remove metrics handler")
+			if errors.InfoEnabled() {
+				errors.LogInfo(p.ctx, "failed to remove metrics handler")
+			}
 		}
 	}
 	return errors.Combine(errs...)
@@ -116,7 +124,9 @@ func (p *MetricsHandler) Close() error {
 
 func (p *MetricsHandler) serve(listener xnet.Listener, server *http.Server) {
 	if err := server.Serve(listener); err != nil && !isClosedListenerError(err) {
-		errors.LogErrorInner(p.ctx, err, "failed to start metrics server")
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(p.ctx, err, "failed to start metrics server")
+		}
 	}
 }
 

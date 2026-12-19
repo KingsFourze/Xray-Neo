@@ -31,7 +31,9 @@ func (s *routingServer) GetBalancerInfo(ctx context.Context, request *GetBalance
 	ret.Balancer.Override = &OverrideInfo{Target: override}
 	targets, err := s.router.GetPrincipleTarget(request.GetTag())
 	if err != nil {
-		errors.LogInfoInner(ctx, err, "unable to obtain principle target")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "unable to obtain principle target")
+		}
 	} else {
 		ret.Balancer.PrincipleTarget = &PrincipleTargetInfo{Tag: targets}
 	}

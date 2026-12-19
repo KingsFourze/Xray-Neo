@@ -211,7 +211,9 @@ func (c *xdnsClient) send(p []byte) {
 		return
 	}
 
-	errors.LogError(context.Background(), "err size ", len(p))
+	if errors.ErrorEnabled() {
+		errors.LogError(context.Background(), "err size ", len(p))
+	}
 }
 
 func (c *xdnsClient) read(buf []byte, addr net.Addr) bool {
@@ -241,7 +243,9 @@ func (c *xdnsClient) read(buf []byte, addr net.Addr) bool {
 			break
 		}
 	}
-	errors.LogDebug(context.Background(), addr, " edns0 ", edns0, " buf ", len(buf), " ", msg.Questions[0].Type)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), addr, " edns0 ", edns0, " buf ", len(buf), " ", msg.Questions[0].Type)
+	}
 
 	resp := NewResp(msg, domain, 0)
 
@@ -306,7 +310,9 @@ func (c *xdnsClient) recv(i int) {
 			if c.closed() {
 				return
 			}
-			errors.LogErrorInner(context.Background(), err, "recv err ", i)
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(context.Background(), err, "recv err ", i)
+			}
 			return
 		}
 		if c.read(buf[:n], c.resolvers[i].Addr()) {
@@ -367,7 +373,9 @@ func (c *xdnsClient) WriteTo(p []byte, addr net.Addr) (n int, err error) {
 		return 0, io.ErrClosedPipe
 	}
 	if len(p) == 0 || len(p) > 4096 {
-		errors.LogError(context.Background(), "err size ", len(p))
+		if errors.ErrorEnabled() {
+			errors.LogError(context.Background(), "err size ", len(p))
+		}
 		return 0, errors.New("err size")
 	}
 	c.send(p)
