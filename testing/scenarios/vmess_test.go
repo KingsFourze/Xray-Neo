@@ -704,7 +704,9 @@ func TestVMessGCMMux(t *testing.T) {
 		Outbound: []*core.OutboundHandlerConfig{
 			{
 				ProxySettings: serial.ToTypedMessage(&outbound.Config{
-					Multiplex: &vless.Multiplex{MaxInnerConns: 4},
+					// Extra inner slots so the next wave can reuse the carrier
+					// while previous sessions finish mux teardown.
+					Multiplex: &vless.Multiplex{MaxInnerConns: 16},
 					Receiver: &protocol.ServerEndpoint{
 						Address: net.NewIPOrDomain(net.LocalHostIP),
 						Port:    uint32(carrierPort),
