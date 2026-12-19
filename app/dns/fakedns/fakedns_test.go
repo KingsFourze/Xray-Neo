@@ -128,6 +128,42 @@ func TestFakeDnsHolderCreateMappingAndRollOver(t *testing.T) {
 	}
 }
 
+func TestSequentialFakeDNSPadsShortBytes(t *testing.T) {
+	// 0.0.0.0/8 starts at a big.Int whose Bytes() is empty without padding.
+	fkdns, err := NewFakeDNSHolderConfigOnly(&FakeDnsPool{
+		IpPool:  "0.0.0.0/8",
+		LruSize: 256,
+	})
+	common.Must(err)
+	common.Must(fkdns.Start())
+
+	addr := fkdns.GetFakeIPForDomain("pad.example.com")
+	assert.Len(t, addr, 1)
+	assert.NotNil(t, addr[0])
+	assert.True(t, addr[0].Family().IsIPv4())
+	assert.Equal(t, "pad.example.com", fkdns.GetDomainFromFakeDNS(addr[0]))
+
+	addr2 := fkdns.GetFakeIPForDomain("pad2.example.com")
+	assert.NotEqual(t, addr[0].IP().String(), addr2[0].IP().String())
+	assert.Equal(t, "pad2.example.com", fkdns.GetDomainFromFakeDNS(addr2[0]))
+}
+
+func TestSequentialFakeDNSAssignsInOrder(t *testing.T) {
+	fkdns, err := NewFakeDNSHolderConfigOnly(&FakeDnsPool{
+		IpPool:  "198.18.0.0/16",
+		LruSize: 256,
+	})
+	common.Must(err)
+	common.Must(fkdns.Start())
+
+	a := fkdns.GetFakeIPForDomain("a.example.com")
+	b := fkdns.GetFakeIPForDomain("b.example.com")
+	assert.Equal(t, "198.18.0.0", a[0].IP().String())
+	assert.Equal(t, "198.18.0.1", b[0].IP().String())
+	assert.Equal(t, "a.example.com", fkdns.GetDomainFromFakeDNS(a[0]))
+	assert.Equal(t, "b.example.com", fkdns.GetDomainFromFakeDNS(b[0]))
+}
+
 func TestFakeDNSMulti(t *testing.T) {
 	fakeMulti, err := NewFakeDNSHolderMulti(
 		&FakeDnsPoolMulti{

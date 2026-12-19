@@ -87,8 +87,47 @@ func (fkdns *Holder) initialize(ipPoolCidr string, lruSize int) error {
 	}
 	fkdns.domainToIP = cache.NewLru(lruSize)
 	fkdns.ipRange = ipRange
-	fkdns.nextIP = big.NewInt(0).SetBytes(ipRange.IP)
+	// Fixed-width form so big.Int.Bytes() never strips a leading zero and
+	// net.IPAddress rejects the slice (len must be 4 or 16).
+	fkdns.nextIP = big.NewInt(0).SetBytes(ipToFixedBytes(ipRange.IP))
 	return nil
+}
+
+// ipToFixedBytes returns a 4- or 16-byte big-endian IP for big.Int conversion.
+func ipToFixedBytes(ip net.IP) []byte {
+	if v4 := ip.To4(); v4 != nil {
+		out := make([]byte, net.IPv4len)
+		copy(out, v4)
+		return out
+	}
+	out := make([]byte, net.IPv6len)
+	copy(out, ip.To16())
+	return out
+}
+
+// nextIPAddress builds a net.Address from nextIP, always padding to the pool width.
+// big.Int.Bytes() omits leading zeros; without padding, addresses like 10.0.0.1 become
+// a 3-byte slice, IPAddress returns nil, and reverse lookup / assignment can hang.
+func (fkdns *Holder) nextIPAddress() net.Address {
+	width := net.IPv4len
+	if fkdns.ipRange.IP.To4() == nil {
+		width = net.IPv6len
+	}
+	raw := fkdns.nextIP.Bytes()
+	if len(raw) > width {
+		raw = raw[len(raw)-width:]
+	}
+	padded := make([]byte, width)
+	copy(padded[width-len(raw):], raw)
+	return net.IPAddress(padded)
+}
+
+func (fkdns *Holder) nextIPInPool() bool {
+	return fkdns.ipRange.Contains(fkdns.nextIPAddress().IP())
+}
+
+func (fkdns *Holder) resetNextIP() {
+	fkdns.nextIP.SetBytes(ipToFixedBytes(fkdns.ipRange.IP))
 }
 
 // GetFakeIPForDomain checks and generates a fake IP for a domain name
@@ -102,7 +141,7 @@ func (fkdns *Holder) GetFakeIPForDomain(domain string) []net.Address {
 	// Sequential assign within the pool (FakeDNS IPs are internal-only).
 	var ip net.Address
 	for {
-		ip = net.IPAddress(fkdns.nextIP.Bytes())
+		ip = fkdns.nextIPAddress()
 
 		// if we run for a long time, we may go back to beginning and start seeing the IP in use
 		if _, ok := fkdns.domainToIP.PeekKeyFromValue(ip); !ok {
@@ -110,14 +149,14 @@ func (fkdns *Holder) GetFakeIPForDomain(domain string) []net.Address {
 		}
 
 		fkdns.nextIP.Add(fkdns.nextIP, bigOne)
-		if !fkdns.ipRange.Contains(fkdns.nextIP.Bytes()) {
-			fkdns.nextIP.SetBytes(fkdns.ipRange.IP)
+		if !fkdns.nextIPInPool() {
+			fkdns.resetNextIP()
 		}
 	}
 	fkdns.domainToIP.Put(domain, ip)
 	fkdns.nextIP.Add(fkdns.nextIP, bigOne)
-	if !fkdns.ipRange.Contains(fkdns.nextIP.Bytes()) {
-		fkdns.nextIP.SetBytes(fkdns.ipRange.IP)
+	if !fkdns.nextIPInPool() {
+		fkdns.resetNextIP()
 	}
 	return []net.Address{ip}
 }
