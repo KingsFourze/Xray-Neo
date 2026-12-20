@@ -950,7 +950,9 @@ func CopyUplinkRawConnIfExist(ctx context.Context, reader buf.Reader, readerConn
 	for {
 		safe, held := uplinkReaderState(reader)
 		if safe && !held && spliceReady(ctx) {
-			errors.LogDebug(ctx, "CopyUplinkRawConn splice")
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "CopyUplinkRawConn splice")
+			}
 			timer.SetTimeout(24 * time.Hour)
 			if inTimer != nil {
 				inTimer.SetTimeout(24 * time.Hour)
