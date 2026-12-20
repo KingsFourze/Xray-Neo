@@ -132,7 +132,7 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 		common.Must(conn.SetReadDeadline(time.Now().Add(sessionPolicy.Timeouts.Handshake)))
 		addr, err := ReadTCPRequest(conn)
 		if err != nil {
-			log.Record(&log.AccessMessage{
+			log.RecordAccess(&log.AccessMessage{
 				From:   conn.RemoteAddr(),
 				To:     "",
 				Status: log.AccessRejected,
@@ -146,13 +146,15 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 		if err != nil {
 			return err
 		}
-		ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
-			From:   conn.RemoteAddr(),
-			To:     dest,
-			Status: log.AccessAccepted,
-			Reason: "",
-			Email:  inbound.User.Email,
-		})
+		if log.AccessEnabled() {
+			ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
+				From:   conn.RemoteAddr(),
+				To:     dest,
+				Status: log.AccessAccepted,
+				Reason: "",
+				Email:  inbound.User.Email,
+			})
+		}
 		errors.LogInfo(ctx, "tunnelling request to ", dest)
 
 		bufferedWriter := buf.NewBufferedWriter(buf.NewWriter(conn))

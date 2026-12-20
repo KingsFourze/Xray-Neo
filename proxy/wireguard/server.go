@@ -346,12 +346,14 @@ func (s *Server) HandleConnection(conn net.Conn, dest net.Destination) {
 	})
 	ctx = session.SubContextFromMuxInbound(ctx)
 
-	ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
-		From:   inbound.Source,
-		To:     dest,
-		Status: log.AccessAccepted,
-		Reason: "",
-	})
+	if log.AccessEnabled() {
+		ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
+			From:   inbound.Source,
+			To:     dest,
+			Status: log.AccessAccepted,
+			Reason: "",
+		})
+	}
 	errors.LogInfo(ctx, "processing from ", source, " to ", dest)
 
 	writer := buf.NewWriter(conn)

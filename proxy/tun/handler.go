@@ -206,12 +206,14 @@ func (t *Handler) HandleConnection(conn net.Conn, destination net.Destination) {
 	})
 	ctx = session.SubContextFromMuxInbound(ctx)
 
-	ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
-		From:   inbound.Source,
-		To:     destination,
-		Status: log.AccessAccepted,
-		Reason: "",
-	})
+	if log.AccessEnabled() {
+		ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
+			From:   inbound.Source,
+			To:     destination,
+			Status: log.AccessAccepted,
+			Reason: "",
+		})
+	}
 	errors.LogInfo(ctx, "processing from ", source, " to ", destination)
 
 	// both kinds of connection are buf.Reader and buf.Writer, what they carry is counted on the way

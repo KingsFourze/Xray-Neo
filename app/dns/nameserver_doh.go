@@ -93,7 +93,7 @@ func NewDoHNameServer(url *url.URL, dispatcher routing.Dispatcher, h2c bool, dis
 						cnc.ConnectionOnClose(cc),
 					)
 				} else {
-					log.Record(&log.AccessMessage{
+					log.RecordAccess(&log.AccessMessage{
 						From:   "DNS",
 						To:     s.dohURL,
 						Status: log.AccessAccepted,

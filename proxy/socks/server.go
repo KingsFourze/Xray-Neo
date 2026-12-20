@@ -119,7 +119,7 @@ func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatche
 	defer common.CloseIfExists(tempUDPConn)
 	if err != nil {
 		if inbound.Source.IsValid() {
-			log.Record(&log.AccessMessage{
+			log.RecordAccess(&log.AccessMessage{
 				From:   inbound.Source,
 				To:     "",
 				Status: log.AccessRejected,
@@ -139,7 +139,7 @@ func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatche
 	if request.Command == protocol.RequestCommandTCP {
 		dest := request.Destination()
 		errors.LogInfo(ctx, "TCP Connect request to ", dest)
-		if inbound.Source.IsValid() {
+		if inbound.Source.IsValid() && log.AccessEnabled() {
 			ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
 				From:   inbound.Source,
 				To:     dest,
@@ -261,7 +261,7 @@ func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dis
 
 			currentPacketCtx := ctx
 			errors.LogDebug(ctx, "send packet to ", destination, " with ", payload.Len(), " bytes")
-			if inbound != nil && inbound.Source.IsValid() {
+			if inbound != nil && inbound.Source.IsValid() && log.AccessEnabled() {
 				currentPacketCtx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
 					From:   inbound.Source,
 					To:     destination,

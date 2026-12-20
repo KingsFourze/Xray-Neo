@@ -264,11 +264,13 @@ func toDnsContext(ctx context.Context, addr string) context.Context {
 		dnsCtx = session.ContextWithInbound(dnsCtx, inbound)
 	}
 	dnsCtx = session.ContextWithContent(dnsCtx, session.ContentFromContext(ctx))
-	dnsCtx = log.ContextWithAccessMessage(dnsCtx, &log.AccessMessage{
-		From:   "DNS",
-		To:     addr,
-		Status: log.AccessAccepted,
-		Reason: "",
-	})
+	if log.AccessEnabled() {
+		dnsCtx = log.ContextWithAccessMessage(dnsCtx, &log.AccessMessage{
+			From:   "DNS",
+			To:     addr,
+			Status: log.AccessAccepted,
+			Reason: "",
+		})
+	}
 	return dnsCtx
 }

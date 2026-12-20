@@ -544,7 +544,7 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 		}
 
 		if errors.Cause(err) != io.EOF {
-			log.Record(&log.AccessMessage{
+			log.RecordAccess(&log.AccessMessage{
 				From:   connection.RemoteAddr(),
 				To:     "",
 				Status: log.AccessRejected,
@@ -628,13 +628,15 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 	}
 
 	if request.Command != protocol.RequestCommandMux {
-		ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
-			From:   connection.RemoteAddr(),
-			To:     request.Destination(),
-			Status: log.AccessAccepted,
-			Reason: "",
-			Email:  request.User.Email,
-		})
+		if log.AccessEnabled() {
+			ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
+				From:   connection.RemoteAddr(),
+				To:     request.Destination(),
+				Status: log.AccessAccepted,
+				Reason: "",
+				Email:  request.User.Email,
+			})
+		}
 	} else if account.Flow == vless.XRV {
 		ctx = session.ContextWithAllowedNetwork(ctx, net.Network_UDP)
 	}

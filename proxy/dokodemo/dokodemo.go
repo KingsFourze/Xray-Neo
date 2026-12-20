@@ -153,12 +153,14 @@ func (d *DokodemoDoor) Process(ctx context.Context, network net.Network, conn st
 		Level: d.config.UserLevel,
 	}
 
-	ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
-		From:   conn.RemoteAddr(),
-		To:     dest,
-		Status: log.AccessAccepted,
-		Reason: "",
-	})
+	if log.AccessEnabled() {
+		ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
+			From:   conn.RemoteAddr(),
+			To:     dest,
+			Status: log.AccessAccepted,
+			Reason: "",
+		})
+	}
 	errors.LogInfo(ctx, "received request for ", conn.RemoteAddr())
 
 	var reader buf.Reader

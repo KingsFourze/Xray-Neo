@@ -56,15 +56,17 @@ func (w *ServerWorker) handleStatusNew(ctx context.Context, meta *FrameMetadata,
 		}
 	}
 	errors.LogInfo(ctx, "received request for ", meta.Target)
-	msg := &log.AccessMessage{
-		To:     meta.Target,
-		Status: log.AccessAccepted,
+	if log.AccessEnabled() {
+		msg := &log.AccessMessage{
+			To:     meta.Target,
+			Status: log.AccessAccepted,
+		}
+		if inbound := session.InboundFromContext(ctx); inbound != nil && inbound.Source.IsValid() {
+			msg.From = inbound.Source
+			msg.Email = inbound.User.Email
+		}
+		ctx = log.ContextWithAccessMessage(ctx, msg)
 	}
-	if inbound := session.InboundFromContext(ctx); inbound != nil && inbound.Source.IsValid() {
-		msg.From = inbound.Source
-		msg.Email = inbound.User.Email
-	}
-	ctx = log.ContextWithAccessMessage(ctx, msg)
 
 	if network := session.AllowedNetworkFromContext(ctx); network != net.Network_Unknown && meta.Target.Network != network {
 		return errors.New("unexpected network ", meta.Target.Network)

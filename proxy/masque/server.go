@@ -266,7 +266,7 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 	user := s.validator.get(name, pass)
 	if user == nil {
 		sconn.Reject(http.StatusUnauthorized, http.Header{"WWW-Authenticate": {authenticateHeader}})
-		log.Record(&log.AccessMessage{
+		log.RecordAccess(&log.AccessMessage{
 			From:   conn.RemoteAddr(),
 			To:     "",
 			Status: log.AccessRejected,
@@ -313,12 +313,14 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 	}
 	go serveAddressRequests(ctx, t)
 
-	ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
-		From:   conn.RemoteAddr(),
-		To:     "",
-		Status: log.AccessAccepted,
-		Email:  user.Email,
-	})
+	if log.AccessEnabled() {
+		ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
+			From:   conn.RemoteAddr(),
+			To:     "",
+			Status: log.AccessAccepted,
+			Email:  user.Email,
+		})
+	}
 	errors.LogInfo(ctx, "MASQUE: tunnel from ", inbound.Source, " assigned ", t.addrs)
 	return s.readFromTunnel(t)
 }
@@ -519,12 +521,14 @@ func (s *Server) HandleConnection(conn net.Conn, dest net.Destination) {
 		SniffingRequest: s.sniffing,
 	})
 	ctx = session.SubContextFromMuxInbound(ctx)
-	ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
-		From:   source,
-		To:     dest,
-		Status: log.AccessAccepted,
-		Email:  t.user.Email,
-	})
+	if log.AccessEnabled() {
+		ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
+			From:   source,
+			To:     dest,
+			Status: log.AccessAccepted,
+			Email:  t.user.Email,
+		})
+	}
 	errors.LogInfo(ctx, "processing from ", source, " to ", dest)
 
 	writer := buf.NewWriter(conn)

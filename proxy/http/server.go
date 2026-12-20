@@ -144,13 +144,15 @@ Start:
 	if err != nil {
 		return errors.New("malformed proxy host: ", host).Base(err)
 	}
-	ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
-		From:   conn.RemoteAddr(),
-		To:     request.URL,
-		Status: log.AccessAccepted,
-		Reason: "",
-		Email:  inbound.User.Email,
-	})
+	if log.AccessEnabled() {
+		ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
+			From:   conn.RemoteAddr(),
+			To:     request.URL,
+			Status: log.AccessAccepted,
+			Reason: "",
+			Email:  inbound.User.Email,
+		})
+	}
 
 	if strings.EqualFold(request.Method, "CONNECT") {
 		return s.handleConnect(ctx, request, reader, conn, dest, dispatcher, inbound)

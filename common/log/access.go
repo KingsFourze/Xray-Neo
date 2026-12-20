@@ -59,7 +59,18 @@ func (m *AccessMessage) String() string {
 }
 
 func ContextWithAccessMessage(ctx context.Context, accessMessage *AccessMessage) context.Context {
+	if !AccessEnabled() {
+		return ctx
+	}
 	return context.WithValue(ctx, accessMessageKey, accessMessage)
+}
+
+// RecordAccess writes an access message only when access logging is enabled.
+func RecordAccess(msg *AccessMessage) {
+	if msg == nil || !AccessEnabled() {
+		return
+	}
+	Record(msg)
 }
 
 func AccessMessageFromContext(ctx context.Context) *AccessMessage {
