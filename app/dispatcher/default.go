@@ -85,6 +85,16 @@ func (r *cachedReader) ReadMultiBufferTimeout(timeout time.Duration) (buf.MultiB
 	return r.reader.ReadMultiBufferTimeout(timeout)
 }
 
+func (r *cachedReader) HeldBytes() int32 {
+	r.Lock()
+	defer r.Unlock()
+	return r.cache.Len()
+}
+
+func (r *cachedReader) UnwrapReader() buf.Reader {
+	return r.reader
+}
+
 func (r *cachedReader) Interrupt() {
 	r.Lock()
 	if r.cache != nil {
