@@ -425,7 +425,13 @@ func (h *Handler) process(ctx context.Context, link *buf.Link, command protocol.
 			return errors.New("failed to write A request payload").Base(err)
 		}
 
-		err := buf.Copy(clientReader, serverWriter, buf.UpdateActivity(timer))
+		var readConn net.Conn
+		var inTimer *signal.ActivityTimer
+		if inbound := session.InboundFromContext(ctx); inbound != nil && inbound.Conn != nil {
+			readConn = inbound.Conn
+			inTimer = inbound.Timer
+		}
+		err := proxy.CopyUplinkRawConnIfExist(ctx, clientReader, readConn, conn, serverWriter, timer, inTimer)
 		if err != nil {
 			return errors.New("failed to transfer request payload").Base(err)
 		}

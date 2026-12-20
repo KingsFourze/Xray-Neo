@@ -50,6 +50,16 @@ func (r *BufferedReader) BufferedBytes() int32 {
 	return r.Buffer.Len()
 }
 
+// HeldBytes implements HeldBuffer.
+func (r *BufferedReader) HeldBytes() int32 {
+	return r.BufferedBytes()
+}
+
+// UnwrapReader implements UnwrapReader.
+func (r *BufferedReader) UnwrapReader() Reader {
+	return r.Reader
+}
+
 // ReadByte implements io.ByteReader.
 func (r *BufferedReader) ReadByte() (byte, error) {
 	var b [1]byte

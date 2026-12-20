@@ -143,6 +143,12 @@ func (r *ReadVReader) ReadMultiBuffer() (MultiBuffer, error) {
 	return mb, nil
 }
 
+// IsDirectConnReader reports whether reader reads directly from a connection.
+func IsDirectConnReader(reader Reader) bool {
+	_, ok := reader.(*ReadVReader)
+	return ok
+}
+
 var useReadv atomic.Bool
 
 func useReadV() bool {

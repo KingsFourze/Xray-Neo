@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"runtime"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/pires/go-proxyproto"
@@ -21,6 +22,8 @@ import (
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/pipe"
+	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
@@ -54,6 +57,24 @@ const (
 	CommandPaddingEnd      byte = 0x01
 	CommandPaddingDirect   byte = 0x02
 )
+
+var useSplice atomic.Bool
+
+func reloadSpliceSettings() error {
+	const defaultFlagValue = "NOT_DEFINED_AT_ALL"
+	value := platform.NewEnvFlag(platform.UseFreedomSplice).GetValue(func() string { return defaultFlagValue })
+	enabled := false
+	switch value {
+	case defaultFlagValue, "auto", "enable":
+		enabled = true
+	}
+	useSplice.Store(enabled)
+	return nil
+}
+
+func init() {
+	platform.RegisterEnvReload(reloadSpliceSettings)
+}
 
 // An Inbound processes inbound connections.
 type Inbound interface {
@@ -189,6 +210,17 @@ func NewVisionReader(reader buf.Reader, trafficState *TrafficState, isUplink boo
 	}
 }
 
+func (w *VisionReader) UnwrapReader() buf.Reader {
+	return w.Reader
+}
+
+func (w *VisionReader) HeldBytes() int32 {
+	if held, ok := w.Reader.(buf.HeldBuffer); ok {
+		return held.HeldBytes()
+	}
+	return 0
+}
+
 func (w *VisionReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
 	buffer, err := w.Reader.ReadMultiBuffer()
 	if buffer.IsEmpty() {
@@ -264,9 +296,9 @@ func (w *VisionReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
 		w.rawInput = nil
 
 		if inbound := session.InboundFromContext(w.ctx); inbound != nil && inbound.Conn != nil {
-			// if w.isUplink && inbound.CanSpliceCopy == 2 { // TODO: enable uplink splice
-			// 	inbound.CanSpliceCopy = 1
-			// }
+			if w.isUplink && inbound.CanSpliceCopy == 2 {
+				inbound.CanSpliceCopy = 1
+			}
 			if !w.isUplink && w.ob != nil && w.ob.CanSpliceCopy == 2 { // ob need to be passed in due to context can have more than one ob
 				w.ob.CanSpliceCopy = 1
 			}
@@ -318,6 +350,7 @@ func (w *VisionWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
 	var isPadding *bool
 	var switchToDirectCopy *bool
 	var spliceReadyInbound *session.Inbound
+	var spliceReadyOutbound *session.Outbound
 	if w.isUplink {
 		isPadding = &w.trafficState.Outbound.IsPadding
 		switchToDirectCopy = &w.trafficState.Outbound.UplinkWriterDirectCopy
@@ -331,9 +364,9 @@ func (w *VisionWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
 			if !w.isUplink && inbound.CanSpliceCopy == 2 {
 				spliceReadyInbound = inbound
 			}
-			// if w.isUplink && w.ob != nil && w.ob.CanSpliceCopy == 2 { // TODO: enable uplink splice
-			// 	w.ob.CanSpliceCopy = 1
-			// }
+			if w.isUplink && w.ob != nil && w.ob.CanSpliceCopy == 2 {
+				spliceReadyOutbound = w.ob
+			}
 		}
 		SuppressOuterCloseNotify(w.conn)
 		rawConn, _, writerCounter := UnwrapRawConn(w.conn)
@@ -395,6 +428,9 @@ func (w *VisionWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
 		// Enable splice only after this write has completed to avoid racing
 		// concurrent direct writes to the same TCP connection.
 		spliceReadyInbound.CanSpliceCopy = 1
+	}
+	if spliceReadyOutbound != nil && spliceReadyOutbound.CanSpliceCopy == 2 {
+		spliceReadyOutbound.CanSpliceCopy = 1
 	}
 	return nil
 }
@@ -819,6 +855,131 @@ func CopyRawConnIfExist(ctx context.Context, readerConn net.Conn, writerConn net
 			if readCounter != nil {
 				readCounter.Add(int64(buffer.Len()))
 			}
+			timer.Update()
+			if werr := writer.WriteMultiBuffer(buffer); werr != nil {
+				return werr
+			}
+		}
+		if err != nil {
+			if errors.Cause(err) == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
+func uplinkReaderState(reader buf.Reader) (safe bool, held bool) {
+	for reader != nil {
+		if _, ok := reader.(*pipe.Reader); ok {
+			return false, false
+		}
+		if heldReader, ok := reader.(buf.HeldBuffer); ok && heldReader.HeldBytes() > 0 {
+			held = true
+		}
+		if _, ok := reader.(*buf.SingleReader); ok || buf.IsDirectConnReader(reader) {
+			return !held, held
+		}
+		unwrapper, ok := reader.(buf.UnwrapReader)
+		if !ok {
+			return false, held
+		}
+		reader = unwrapper.UnwrapReader()
+	}
+	return false, held
+}
+
+func spliceReady(ctx context.Context) bool {
+	inbound := session.InboundFromContext(ctx)
+	if inbound == nil || inbound.CanSpliceCopy != 1 {
+		return false
+	}
+	outbounds := session.OutboundsFromContext(ctx)
+	if len(outbounds) == 0 {
+		return false
+	}
+	for _, ob := range outbounds {
+		if ob.CanSpliceCopy != 1 {
+			return false
+		}
+	}
+	return true
+}
+
+func uplinkUserCounter(reader buf.Reader) stats.Counter {
+	for reader != nil {
+		if timeoutReader, ok := reader.(*buf.TimeoutWrapperReader); ok {
+			return timeoutReader.Counter
+		}
+		unwrapper, ok := reader.(buf.UnwrapReader)
+		if !ok {
+			return nil
+		}
+		reader = unwrapper.UnwrapReader()
+	}
+	return nil
+}
+
+// CopyUplinkRawConnIfExist copies client uplink to the outbound connection.
+// It drains bytes already held by reader before splicing readerConn into writerConn.
+func CopyUplinkRawConnIfExist(ctx context.Context, reader buf.Reader, readerConn net.Conn, writerConn net.Conn, writer buf.Writer, timer *signal.ActivityTimer, inTimer *signal.ActivityTimer) error {
+	readerConn, readCounter, _ := UnwrapRawConn(readerConn)
+	writerConn, _, writeCounter := UnwrapRawConn(writerConn)
+	if !useSplice.Load() || runtime.GOOS != "linux" && runtime.GOOS != "android" {
+		return buf.Copy(reader, writer, buf.UpdateActivity(timer))
+	}
+	tc, ok := writerConn.(*net.TCPConn)
+	if !ok || readerConn == nil || writerConn == nil {
+		return buf.Copy(reader, writer, buf.UpdateActivity(timer))
+	}
+	inbound := session.InboundFromContext(ctx)
+	if inbound == nil || inbound.CanSpliceCopy == 3 {
+		return buf.Copy(reader, writer, buf.UpdateActivity(timer))
+	}
+	outbounds := session.OutboundsFromContext(ctx)
+	if len(outbounds) == 0 {
+		return buf.Copy(reader, writer, buf.UpdateActivity(timer))
+	}
+	for _, ob := range outbounds {
+		if ob.CanSpliceCopy == 3 {
+			return buf.Copy(reader, writer, buf.UpdateActivity(timer))
+		}
+	}
+
+	userCounter := uplinkUserCounter(reader)
+	for {
+		safe, held := uplinkReaderState(reader)
+		if safe && !held && spliceReady(ctx) {
+			errors.LogDebug(ctx, "CopyUplinkRawConn splice")
+			timer.SetTimeout(24 * time.Hour)
+			if inTimer != nil {
+				inTimer.SetTimeout(24 * time.Hour)
+			}
+			for {
+				w, err := tc.ReadFrom(&io.LimitedReader{R: readerConn, N: maxSpliceSize})
+				if readCounter != nil {
+					readCounter.Add(w)
+				}
+				if writeCounter != nil {
+					writeCounter.Add(w)
+				}
+				if userCounter != nil {
+					userCounter.Add(w)
+				}
+				if err != nil && errors.Cause(err) != io.EOF {
+					return err
+				}
+				if err != nil || w < maxSpliceSize {
+					return nil
+				}
+				timer.Update()
+				if inTimer != nil {
+					inTimer.Update()
+				}
+			}
+		}
+		buffer, err := reader.ReadMultiBuffer()
+		if !buffer.IsEmpty() {
 			timer.Update()
 			if werr := writer.WriteMultiBuffer(buffer); werr != nil {
 				return werr

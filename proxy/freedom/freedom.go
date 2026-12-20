@@ -490,6 +490,19 @@ func (h *Handler) Process(ctx context.Context, link *buf.Link) error {
 			}
 		}
 
+		if destination.Network == net.Network_TCP && useSplice.Load() && h.config.Fragment == nil && proxy.IsRAWTransportWithoutSecurity(conn) {
+			var readConn net.Conn
+			var inTimer *signal.ActivityTimer
+			if inbound := session.InboundFromContext(ctx); inbound != nil && inbound.Conn != nil {
+				readConn = inbound.Conn
+				inTimer = inbound.Timer
+			}
+			if err := proxy.CopyUplinkRawConnIfExist(ctx, input, readConn, conn, writer, timer, inTimer); err != nil {
+				return errors.New("failed to process request").Base(err)
+			}
+			return nil
+		}
+
 		if err := buf.Copy(input, writer, buf.UpdateActivity(timer)); err != nil {
 			return errors.New("failed to process request").Base(err)
 		}
