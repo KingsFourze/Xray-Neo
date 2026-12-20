@@ -75,7 +75,7 @@ func NewListener(ctx context.Context, address net.Address, port net.Port, stream
 func (l *Listener) handlePackets() {
 	for {
 		payload := buf.New()
-		n, addr, err := l.conn.ReadFrom(payload.Extend(buf.Size))
+		n, addr, err := l.conn.ReadFrom(payload.ExtendForRead(buf.Size))
 		if err != nil {
 			payload.Release()
 			return

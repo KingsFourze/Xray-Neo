@@ -106,8 +106,8 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 		}
 
 		b := buf.New()
-		b.Resize(0, buf.Size)
-		n, addr, err := reader.ReadFrom(b.Bytes())
+		rawBytes := b.ExtendForRead(buf.Size)
+		n, addr, err := reader.ReadFrom(rawBytes)
 		if err != nil {
 			b.Release()
 			return err

@@ -331,8 +331,8 @@ type UDPConnClient struct {
 
 func (c *UDPConnClient) ReadMultiBuffer() (buf.MultiBuffer, error) {
 	b := buf.New()
-	b.Resize(0, buf.Size)
-	n, addr, err := c.PacketConn.ReadFrom(b.Bytes())
+	rawBytes := b.ExtendForRead(buf.Size)
+	n, addr, err := c.PacketConn.ReadFrom(rawBytes)
 	if err != nil {
 		b.Release()
 		return nil, err

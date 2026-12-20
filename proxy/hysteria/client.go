@@ -280,8 +280,8 @@ func (r *UDPReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
 		return mb, nil
 	}
 	b := buf.New()
-	b.Resize(0, buf.Size)
-	n, addr, err := r.ReadFrom(b.Bytes())
+	rawBytes := b.ExtendForRead(buf.Size)
+	n, addr, err := r.ReadFrom(rawBytes)
 	if err != nil {
 		b.Release()
 		return nil, err

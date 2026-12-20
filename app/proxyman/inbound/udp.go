@@ -92,7 +92,7 @@ func (l *udpListener) readLoop() {
 		buffer := buf.New()
 		var noob int
 		var udpAddr *net.UDPAddr
-		rawBytes := buffer.Extend(buf.Size)
+		rawBytes := buffer.ExtendForRead(buf.Size)
 
 		var n int
 		var err error
@@ -177,9 +177,9 @@ func (l *udpListener) handlePacket(packet *udp.Packet) {
 	}
 
 	l.mu.Lock()
-	defer l.mu.Unlock()
 
 	if l.ctx.Err() != nil {
+		l.mu.Unlock()
 		packet.Payload.Release()
 		return
 	}
@@ -203,6 +203,8 @@ func (l *udpListener) handlePacket(packet *udp.Packet) {
 		}
 		l.activeConn[packet.Source] = conn
 	}
+
+	l.mu.Unlock()
 
 	conn.updateActivity()
 	_ = conn.writer.WriteMultiBuffer(buf.MultiBuffer{packet.Payload})
