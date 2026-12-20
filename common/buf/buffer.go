@@ -136,6 +136,18 @@ func (b *Buffer) Extend(n int32) []byte {
 	return ext
 }
 
+// ExtendForRead grows the buffer by n bytes without zeroing. The caller must
+// overwrite or shrink the returned slice before exposing buffer contents.
+func (b *Buffer) ExtendForRead(n int32) []byte {
+	end := b.end + n
+	if end > int32(len(b.v)) {
+		panic("extending out of bound")
+	}
+	ext := b.v[b.end:end]
+	b.end = end
+	return ext
+}
+
 // BytesRange returns a slice of this buffer with given from and to boundary.
 func (b *Buffer) BytesRange(from, to int32) []byte {
 	if from < 0 {

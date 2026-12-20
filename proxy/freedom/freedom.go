@@ -581,9 +581,9 @@ type PacketReader struct {
 
 func (r *PacketReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
 	b := buf.New()
-	b.Resize(0, buf.Size)
+	rawBytes := b.ExtendForRead(buf.Size)
 	for {
-		n, d, err := r.PacketConnWrapper.ReadFrom(b.Bytes())
+		n, d, err := r.PacketConnWrapper.ReadFrom(rawBytes)
 		if err != nil {
 			b.Release()
 			return nil, err
