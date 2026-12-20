@@ -87,7 +87,9 @@ func New() *Client {
 			}
 			err := errors.Combine(errs...)
 			if err != nil {
-				errors.LogInfoInner(context.Background(), err, "failed to apply external controller")
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(context.Background(), err, "failed to apply external controller")
+				}
 			}
 			return err
 		},

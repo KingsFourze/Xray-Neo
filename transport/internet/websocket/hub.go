@@ -39,12 +39,16 @@ var upgrader = &websocket.Upgrader{
 
 func (h *requestHandler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	if len(h.host) > 0 && !internet.IsValidHTTPHost(request.Host, h.host) {
-		errors.LogInfo(h.ln.ctx, "failed to validate host, request:", request.Host, ", config:", h.host)
+		if errors.InfoEnabled() {
+			errors.LogInfo(h.ln.ctx, "failed to validate host, request:", request.Host, ", config:", h.host)
+		}
 		writer.WriteHeader(http.StatusNotFound)
 		return
 	}
 	if request.URL.Path != h.path {
-		errors.LogInfo(h.ln.ctx, "failed to validate path, request:", request.URL.Path, ", config:", h.path)
+		if errors.InfoEnabled() {
+			errors.LogInfo(h.ln.ctx, "failed to validate path, request:", request.URL.Path, ", config:", h.path)
+		}
 		writer.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -60,7 +64,9 @@ func (h *requestHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 
 	conn, err := upgrader.Upgrade(writer, request, responseHeader)
 	if err != nil {
-		errors.LogInfoInner(h.ln.ctx, err, "failed to convert to WebSocket connection")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(h.ln.ctx, err, "failed to convert to WebSocket connection")
+		}
 		return
 	}
 
@@ -110,10 +116,14 @@ func ListenWS(ctx context.Context, address net.Address, port net.Port, streamSet
 	if err != nil {
 		return nil, errors.New("failed to listen ", addr.Network(), "(for WS) on ", address, ":", port).Base(err)
 	}
-	errors.LogInfo(ctx, "listening ", addr.Network(), "(for WS) on ", address, ":", port)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "listening ", addr.Network(), "(for WS) on ", address, ":", port)
+	}
 
 	if streamSettings.SocketSettings != nil && streamSettings.SocketSettings.AcceptProxyProtocol {
-		errors.LogWarning(ctx, "accepting PROXY protocol")
+		if errors.WarningEnabled() {
+			errors.LogWarning(ctx, "accepting PROXY protocol")
+		}
 	}
 
 	if config := v2tls.ConfigFromStreamSettings(streamSettings); config != nil {
@@ -137,7 +147,9 @@ func ListenWS(ctx context.Context, address net.Address, port net.Port, streamSet
 
 	go func() {
 		if err := l.server.Serve(l.listener); err != nil {
-			errors.LogWarningInner(ctx, err, "failed to serve http for WebSocket")
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(ctx, err, "failed to serve http for WebSocket")
+			}
 		}
 	}()
 

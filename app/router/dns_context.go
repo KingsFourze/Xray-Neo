@@ -46,7 +46,9 @@ func (ctx *ResolvableContext) GetTargetIPs() []net.IP {
 			ctx.cacheIPs = ips
 			return ips
 		}
-		errors.LogInfoInner(queryCtx, err, "resolve ip for ", domain)
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(queryCtx, err, "resolve ip for ", domain)
+		}
 	}
 
 	if ips := ctx.Context.GetTargetIPs(); len(ips) != 0 {

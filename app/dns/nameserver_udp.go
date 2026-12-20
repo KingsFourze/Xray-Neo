@@ -58,7 +58,9 @@ func NewClassicNameServer(address net.Destination, dispatcher routing.Dispatcher
 	}
 	s.udpServer = routing.NewUDPDispatcher(dispatcher, s.HandleResponse)
 
-	errors.LogInfo(context.Background(), "DNS: created UDP client initialized for ", address.NetAddr())
+	if errors.InfoEnabled() {
+		errors.LogInfo(context.Background(), "DNS: created UDP client initialized for ", address.NetAddr())
+	}
 	return s
 }
 
@@ -146,7 +148,9 @@ func (s *ClassicNameServer) HandleResponse(ctx context.Context, packet *udp_prot
 	ipRec, err := parseResponse(payload.Bytes())
 	payload.Release()
 	if err != nil {
-		errors.LogErrorInner(ctx, err, s.Name(), " fail to parse responded DNS udp")
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(ctx, err, s.Name(), " fail to parse responded DNS udp")
+		}
 		return
 	}
 
@@ -159,7 +163,9 @@ func (s *ClassicNameServer) HandleResponse(ctx context.Context, packet *udp_prot
 	}
 	s.Unlock()
 	if !ok {
-		errors.LogErrorInner(ctx, err, s.Name(), " cannot find the pending request")
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(ctx, err, s.Name(), " cannot find the pending request")
+		}
 		return
 	}
 
@@ -207,11 +213,15 @@ func (s *ClassicNameServer) getCacheController() *CacheController {
 
 // sendQuery implements CachedNameserver.
 func (s *ClassicNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- error, fqdn string, option dns_feature.IPOption) {
-	errors.LogInfo(ctx, s.Name(), " querying DNS for: ", fqdn)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, s.Name(), " querying DNS for: ", fqdn)
+	}
 
 	reqs, err := buildReqMsgs(fqdn, option, s.newReqID, genEDNS0Options(s.clientIP, 0))
 	if err != nil {
-		errors.LogErrorInner(ctx, err, "failed to build dns query for ", fqdn)
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(ctx, err, "failed to build dns query for ", fqdn)
+		}
 		if noResponseErrCh != nil {
 			if option.IPv4Enable {
 				noResponseErrCh <- err
@@ -231,7 +241,9 @@ func (s *ClassicNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<
 		s.addPendingRequest(udpReq)
 		b, err := dns.PackMessage(req.msg)
 		if err != nil {
-			errors.LogErrorInner(ctx, err, "failed to pack dns query")
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(ctx, err, "failed to pack dns query")
+			}
 			if noResponseErrCh != nil {
 				noResponseErrCh <- err
 			}

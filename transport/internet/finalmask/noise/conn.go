@@ -121,7 +121,9 @@ func (c *noiseConn) sendNoise(addr net.Addr) {
 	if c.script != nil {
 		packets, err := c.script.packets(addr.String(), c.noise[:0])
 		if err != nil {
-			errors.LogWarningInner(context.Background(), err, "the noise script produced no packets")
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(context.Background(), err, "the noise script produced no packets")
+			}
 			return
 		}
 		c.noise = packets

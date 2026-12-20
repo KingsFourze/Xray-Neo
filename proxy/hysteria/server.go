@@ -155,7 +155,9 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 				Email:  inbound.User.Email,
 			})
 		}
-		errors.LogInfo(ctx, "tunnelling request to ", dest)
+		if errors.InfoEnabled() {
+			errors.LogInfo(ctx, "tunnelling request to ", dest)
+		}
 
 		bufferedWriter := buf.NewBufferedWriter(buf.NewWriter(conn))
 		err = WriteTCPResponse(bufferedWriter, true, "")

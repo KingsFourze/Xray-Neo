@@ -58,12 +58,16 @@ func (c *Config) BuildCertificates() []*tls.Certificate {
 		getX509KeyPair := func() *tls.Certificate {
 			keyPair, err := tls.X509KeyPair(entry.Certificate, entry.Key)
 			if err != nil {
-				errors.LogWarningInner(context.Background(), err, "ignoring invalid X509 key pair")
+				if errors.WarningEnabled() {
+					errors.LogWarningInner(context.Background(), err, "ignoring invalid X509 key pair")
+				}
 				return nil
 			}
 			keyPair.Leaf, err = x509.ParseCertificate(keyPair.Certificate[0])
 			if err != nil {
-				errors.LogWarningInner(context.Background(), err, "ignoring invalid certificate")
+				if errors.WarningEnabled() {
+					errors.LogWarningInner(context.Background(), err, "ignoring invalid certificate")
+				}
 				return nil
 			}
 			return &keyPair
@@ -85,7 +89,9 @@ func (c *Config) BuildCertificates() []*tls.Certificate {
 			}
 			if isOcspstapling {
 				if newOCSPData, err := ocsp.GetOCSPForCert(cert.Certificate); err != nil {
-					errors.LogWarningInner(context.Background(), err, "ignoring invalid OCSP")
+					if errors.WarningEnabled() {
+						errors.LogWarningInner(context.Background(), err, "ignoring invalid OCSP")
+					}
 				} else if string(newOCSPData) != string(cert.OCSPStaple) {
 					cert.OCSPStaple = newOCSPData
 				}
@@ -113,12 +119,16 @@ func setupOcspTicker(entry *Certificate, callback func(isReloaded, isOcspstaplin
 			if entry.CertificatePath != "" && entry.KeyPath != "" {
 				newCert, err := filesystem.ReadCert(entry.CertificatePath)
 				if err != nil {
-					errors.LogErrorInner(context.Background(), err, "failed to parse certificate")
+					if errors.ErrorEnabled() {
+						errors.LogErrorInner(context.Background(), err, "failed to parse certificate")
+					}
 					return
 				}
 				newKey, err := filesystem.ReadCert(entry.KeyPath)
 				if err != nil {
-					errors.LogErrorInner(context.Background(), err, "failed to parse key")
+					if errors.ErrorEnabled() {
+						errors.LogErrorInner(context.Background(), err, "failed to parse key")
+					}
 					return
 				}
 				if string(newCert) != string(entry.Certificate) || string(newKey) != string(entry.Key) {
@@ -199,7 +209,9 @@ func getGetCertificateFunc(c *tls.Config, ca []*Certificate) func(hello *tls.Cli
 					newCerts = append(newCerts, certificate)
 				} else if certificate.Leaf != nil {
 					expTime := certificate.Leaf.NotAfter.Format(time.RFC3339)
-					errors.LogInfo(context.Background(), "old certificate for ", domain, " (expire on ", expTime, ") discarded")
+					if errors.InfoEnabled() {
+						errors.LogInfo(context.Background(), "old certificate for ", domain, " (expire on ", expTime, ") discarded")
+					}
 				}
 			}
 
@@ -214,16 +226,22 @@ func getGetCertificateFunc(c *tls.Config, ca []*Certificate) func(hello *tls.Cli
 			if rawCert.Usage == Certificate_AUTHORITY_ISSUE {
 				newCert, err := issueCertificate(rawCert, domain)
 				if err != nil {
-					errors.LogInfoInner(context.Background(), err, "failed to issue new certificate for ", domain)
+					if errors.InfoEnabled() {
+						errors.LogInfoInner(context.Background(), err, "failed to issue new certificate for ", domain)
+					}
 					continue
 				}
 				parsed, err := x509.ParseCertificate(newCert.Certificate[0])
 				if err == nil {
 					newCert.Leaf = parsed
 					expTime := parsed.NotAfter.Format(time.RFC3339)
-					errors.LogInfo(context.Background(), "new certificate for ", domain, " (expire on ", expTime, ") issued")
+					if errors.InfoEnabled() {
+						errors.LogInfo(context.Background(), "new certificate for ", domain, " (expire on ", expTime, ") issued")
+					}
 				} else {
-					errors.LogInfoInner(context.Background(), err, "failed to parse new certificate for ", domain)
+					if errors.InfoEnabled() {
+						errors.LogInfoInner(context.Background(), err, "failed to parse new certificate for ", domain)
+					}
 				}
 
 				access.Lock()
@@ -370,7 +388,9 @@ func (r *RandCarrier) Read(p []byte) (n int, err error) {
 func (c *Config) GetTLSConfig(opts ...Option) *tls.Config {
 	root, err := c.getCertPool()
 	if err != nil {
-		errors.LogErrorInner(context.Background(), err, "failed to load system root certificate")
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(context.Background(), err, "failed to load system root certificate")
+		}
 	}
 
 	if c == nil {
@@ -470,7 +490,9 @@ func (c *Config) GetTLSConfig(opts ...Option) *tls.Config {
 	if len(c.MasterKeyLog) > 0 && c.MasterKeyLog != "none" {
 		writer, err := os.OpenFile(c.MasterKeyLog, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
 		if err != nil {
-			errors.LogErrorInner(context.Background(), err, "failed to open ", c.MasterKeyLog, " as master key log")
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(context.Background(), err, "failed to open ", c.MasterKeyLog, " as master key log")
+			}
 		} else {
 			config.KeyLogWriter = writer
 		}
@@ -478,7 +500,9 @@ func (c *Config) GetTLSConfig(opts ...Option) *tls.Config {
 	if len(c.EchConfigList) > 0 || len(c.EchServerKeys) > 0 {
 		err := ApplyECH(c, config)
 		if err != nil {
-			errors.LogError(context.Background(), err)
+			if errors.ErrorEnabled() {
+				errors.LogError(context.Background(), err)
+			}
 		}
 	}
 
@@ -549,7 +573,9 @@ func ParseCurveName(curveNames []string) []tls.CurveID {
 		if curveID, ok := CurveMap()[strings.ToLower(name)]; ok {
 			curveIDs = append(curveIDs, curveID)
 		} else {
-			errors.LogWarning(context.Background(), "unsupported curve name: "+name)
+			if errors.WarningEnabled() {
+				errors.LogWarning(context.Background(), "unsupported curve name: "+name)
+			}
 		}
 	}
 	return curveIDs

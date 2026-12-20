@@ -148,7 +148,9 @@ func startProxiedConn(str requestStream, bare bool) *Conn {
 		}
 		c.mu.Unlock()
 		if err != nil && !closing {
-			errors.LogInfoInner(context.Background(), err, "reading capsules failed")
+			if errors.InfoEnabled() {
+				errors.LogInfoInner(context.Background(), err, "reading capsules failed")
+			}
 		}
 	}()
 	go func() {
@@ -166,7 +168,9 @@ func startProxiedConn(str requestStream, bare bool) *Conn {
 			}
 			c.mu.Unlock()
 			if !closing {
-				errors.LogInfoInner(context.Background(), err, "writing capsules failed")
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(context.Background(), err, "writing capsules failed")
+				}
 			}
 		}
 		c.writeDone <- err
@@ -420,7 +424,9 @@ func (c *Conn) readFromStream() error {
 				continue
 			}
 			c.datagramCapsuleOnce.Do(func() {
-				errors.LogWarning(context.Background(), "connect-ip: dropping IP packets sent in DATAGRAM capsules, only QUIC DATAGRAM frames are supported")
+				if errors.WarningEnabled() {
+					errors.LogWarning(context.Background(), "connect-ip: dropping IP packets sent in DATAGRAM capsules, only QUIC DATAGRAM frames are supported")
+				}
 			})
 			if err := cr.Discard(); err != nil {
 				return err
@@ -466,7 +472,9 @@ func (c *Conn) write(b []byte) error {
 
 func (c *Conn) queueDatagram(cr http3.CapsuleReader) error {
 	if cr.Remaining() > int64(len(contextIDZero)+maxCapsulePacketSize) {
-		errors.LogDebug(context.Background(), "connect-ip: dropping a ", cr.Remaining(), "-byte DATAGRAM capsule")
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "connect-ip: dropping a ", cr.Remaining(), "-byte DATAGRAM capsule")
+		}
 		return cr.Discard()
 	}
 	data := make([]byte, cr.Remaining())
@@ -512,7 +520,9 @@ func (c *Conn) ReadPacket(b []byte) (int, error) {
 		if !c.bare || len(data) == 0 || data[0] == 0 {
 			contextID, n, err := quicvarint.Parse(data)
 			if err != nil {
-				errors.LogDebugInner(context.Background(), err, "dropping malformed datagram")
+				if errors.DebugEnabled() {
+					errors.LogDebugInner(context.Background(), err, "dropping malformed datagram")
+				}
 				continue
 			}
 			if contextID != 0 {
@@ -521,7 +531,9 @@ func (c *Conn) ReadPacket(b []byte) (int, error) {
 			packet = data[n:]
 		}
 		if err := c.handleIncomingProxiedPacket(packet); err != nil {
-			errors.LogDebugInner(context.Background(), err, "dropping proxied packet")
+			if errors.DebugEnabled() {
+				errors.LogDebugInner(context.Background(), err, "dropping proxied packet")
+			}
 			continue
 		}
 		if len(packet) > len(b) {
@@ -597,7 +609,9 @@ func (c *Conn) WritePacket(b []byte) (icmp []byte, err error) {
 	}
 	data, err := c.composeDatagram(b)
 	if err != nil {
-		errors.LogDebugInner(context.Background(), err, "dropping proxied packet (", len(b), " bytes) that can't be proxied")
+		if errors.DebugEnabled() {
+			errors.LogDebugInner(context.Background(), err, "dropping proxied packet (", len(b), " bytes) that can't be proxied")
+		}
 		return nil, nil
 	}
 	if c.h3 == nil {
@@ -618,7 +632,9 @@ func (c *Conn) WritePacket(b []byte) (icmp []byte, err error) {
 				if goerrors.Is(err, ErrMTUTooSmall) {
 					return nil, err
 				}
-				errors.LogDebugInner(context.Background(), err, "failed to compose ICMP Packet Too Big")
+				if errors.DebugEnabled() {
+					errors.LogDebugInner(context.Background(), err, "failed to compose ICMP Packet Too Big")
+				}
 			}
 			return icmpPacket, nil
 		}

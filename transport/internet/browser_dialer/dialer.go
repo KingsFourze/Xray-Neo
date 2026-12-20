@@ -80,7 +80,9 @@ func Reload() {
 						if conn, err := upgrader.Upgrade(w, r, nil); err == nil {
 							conns <- conn
 						} else {
-							errors.LogError(context.Background(), "Browser dialer http upgrade unexpected error")
+							if errors.ErrorEnabled() {
+								errors.LogError(context.Background(), "Browser dialer http upgrade unexpected error")
+							}
 						}
 					}
 				} else {

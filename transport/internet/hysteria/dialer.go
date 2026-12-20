@@ -172,7 +172,9 @@ func (c *client) dial(ctx context.Context) error {
 	// udp, _ := strconv.ParseBool(resp.Header.Get(ResponseHeaderUDPEnabled))
 	remote_rx, _ := strconv.ParseUint(resp.Header.Get(CommonHeaderCCRX), 10, 64)
 	tx := quicParams.BrutalUp
-	errors.LogDebug(context.Background(), "ECHAccepted ", conn.ConnectionState().TLS.ECHAccepted)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "ECHAccepted ", conn.ConnectionState().TLS.ECHAccepted)
+	}
 
 	switch quicParams.Congestion {
 	case "reno":

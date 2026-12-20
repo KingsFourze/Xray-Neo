@@ -143,7 +143,9 @@ func (c *xdnsServer) read(buf []byte, addr net.Addr) {
 			edns0 = 4096
 		}
 	}
-	errors.LogDebug(context.Background(), addr, " edns0 ", edns0, " buf ", len(buf), " ", msg.Questions[0].Type)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), addr, " edns0 ", edns0, " buf ", len(buf), " ", msg.Questions[0].Type)
+	}
 
 	var domain *Domain
 	for i := range c.domains {
@@ -263,7 +265,9 @@ func (c *xdnsServer) recv() {
 			if c.closed() {
 				return
 			}
-			errors.LogErrorInner(context.Background(), err, "recv err")
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(context.Background(), err, "recv err")
+			}
 			return
 		}
 		c.read(buf[:n], addr)
@@ -318,7 +322,9 @@ func (c *xdnsServer) send() {
 			left -= 2 + len(p)
 			if left < 0 {
 				if len(ps) == 0 {
-					errors.LogError(context.Background(), "err size ", len(p))
+					if errors.ErrorEnabled() {
+						errors.LogError(context.Background(), "err size ", len(p))
+					}
 					break
 				}
 				c.sendManager.Stash(rec.clientID, p)
@@ -370,7 +376,9 @@ func (c *xdnsServer) WriteTo(p []byte, addr net.Addr) (n int, err error) {
 		return 0, io.ErrClosedPipe
 	}
 	if len(p) == 0 || len(p) > 4096 {
-		errors.LogError(context.Background(), "err size ", len(p))
+		if errors.ErrorEnabled() {
+			errors.LogError(context.Background(), "err size ", len(p))
+		}
 		return 0, errors.New("err size")
 	}
 	c.sendManager.Push(ClientIDFromAddr(addr.(*net.UDPAddr)), p)

@@ -115,7 +115,9 @@ func IPAddress(ip []byte) Address {
 		}
 		return addr
 	default:
-		errors.LogError(context.Background(), "invalid IP format: ", ip)
+		if errors.ErrorEnabled() {
+			errors.LogError(context.Background(), "invalid IP format: ", ip)
+		}
 		return nil
 	}
 }

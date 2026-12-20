@@ -58,7 +58,9 @@ func (b *bind) Open(port uint16) (fns []conn.ReceiveFunc, actualPort uint16, err
 						select {
 						case <-ch:
 						default:
-							errors.LogErrorInner(context.Background(), err, "unexpected closed")
+							if errors.ErrorEnabled() {
+								errors.LogErrorInner(context.Background(), err, "unexpected closed")
+							}
 							if b.downFunc != nil {
 								go func() {
 									common.Must(b.downFunc())
@@ -67,7 +69,9 @@ func (b *bind) Open(port uint16) (fns []conn.ReceiveFunc, actualPort uint16, err
 						}
 						return 0, net.ErrClosed
 					}
-					errors.LogErrorInner(context.Background(), err, "bind recv err")
+					if errors.ErrorEnabled() {
+						errors.LogErrorInner(context.Background(), err, "bind recv err")
+					}
 					continue
 				}
 				if n > 3 {
@@ -115,7 +119,9 @@ func (b *bind) Send(bufs [][]byte, ep conn.Endpoint) (err error) {
 		}
 		_, err = c.WriteTo(bufs[i], net.UDPAddrFromAddrPort(ep.(*conn.StdNetEndpoint).AddrPort))
 		if err != nil {
-			errors.LogErrorInner(context.Background(), err, "bind send err")
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(context.Background(), err, "bind send err")
+			}
 			break
 		}
 	}

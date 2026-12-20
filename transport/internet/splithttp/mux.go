@@ -106,11 +106,13 @@ func (m *XmuxManager) getXmuxClient(ctx context.Context, create bool) *XmuxClien
 			xmuxClient.leftUsage == 0 ||
 			xmuxClient.LeftRequests.Load() <= 0 ||
 			(xmuxClient.UnreusableAt != time.Time{} && time.Now().After(xmuxClient.UnreusableAt)) {
-			errors.LogDebug(ctx, "XMUX: removing xmuxClient, IsClosed() = ", xmuxClient.XmuxConn.IsClosed(),
-				", Running = ", xmuxClient.Running.Load(),
-				", leftUsage = ", xmuxClient.leftUsage,
-				", LeftRequests = ", xmuxClient.LeftRequests.Load(),
-				", UnreusableAt = ", xmuxClient.UnreusableAt)
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "XMUX: removing xmuxClient, IsClosed() = ", xmuxClient.XmuxConn.IsClosed(),
+					", Running = ", xmuxClient.Running.Load(),
+					", leftUsage = ", xmuxClient.leftUsage,
+					", LeftRequests = ", xmuxClient.LeftRequests.Load(),
+					", UnreusableAt = ", xmuxClient.UnreusableAt)
+			}
 			xmuxClient.NotUsed.Store(true)
 			xmuxClient.maybeClose()
 			m.xmuxClients = append(m.xmuxClients[:i], m.xmuxClients[i+1:]...)
@@ -123,12 +125,16 @@ func (m *XmuxManager) getXmuxClient(ctx context.Context, create bool) *XmuxClien
 		if !create {
 			return nil
 		}
-		errors.LogDebug(ctx, "XMUX: creating xmuxClient because xmuxClients is empty")
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "XMUX: creating xmuxClient because xmuxClients is empty")
+		}
 		return m.newXmuxClient()
 	}
 
 	if create && m.connections > 0 && len(m.xmuxClients) < int(m.connections) {
-		errors.LogDebug(ctx, "XMUX: creating xmuxClient because maxConnections was not hit, xmuxClients = ", len(m.xmuxClients))
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "XMUX: creating xmuxClient because maxConnections was not hit, xmuxClients = ", len(m.xmuxClients))
+		}
 		return m.newXmuxClient()
 	}
 
@@ -147,7 +153,9 @@ func (m *XmuxManager) getXmuxClient(ctx context.Context, create bool) *XmuxClien
 		if !create {
 			return nil
 		}
-		errors.LogDebug(ctx, "XMUX: creating xmuxClient because maxConcurrency was hit, xmuxClients = ", len(m.xmuxClients))
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "XMUX: creating xmuxClient because maxConcurrency was hit, xmuxClients = ", len(m.xmuxClients))
+		}
 		return m.newXmuxClient()
 	}
 

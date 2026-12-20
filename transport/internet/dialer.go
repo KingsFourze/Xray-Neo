@@ -84,7 +84,9 @@ func LookupForIP(ctx context.Context, domain string, strategy DomainStrategy, lo
 }
 
 func redirect(ctx context.Context, dst net.Destination, obt string, h outbound.Handler) net.Conn {
-	errors.LogInfo(ctx, "redirecting request "+dst.String()+" to "+obt)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "redirecting request "+dst.String()+" to "+obt)
+	}
 	outbounds := session.OutboundsFromContext(ctx)
 	ctx = session.ContextWithOutbounds(ctx, append(slices.Clone(outbounds), &session.Outbound{
 		Target:  dst,
@@ -152,7 +154,9 @@ func checkAddressPortStrategy(ctx context.Context, dest net.Destination, sockopt
 	}
 
 	if OverrideBy == "srv" {
-		errors.LogDebug(ctx, "query SRV record for "+dest.Address.String())
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "query SRV record for "+dest.Address.String())
+		}
 		parts := strings.SplitN(dest.Address.String(), ".", 3)
 		if len(parts) != 3 {
 			return nil, errors.New("invalid address format", dest.Address.String())
@@ -161,7 +165,9 @@ func checkAddressPortStrategy(ctx context.Context, dest net.Destination, sockopt
 		if err != nil {
 			return nil, errors.New("failed to lookup SRV record").Base(err)
 		}
-		errors.LogDebug(ctx, "SRV record: "+fmt.Sprintf("addr=%s, port=%d, priority=%d, weight=%d", srvRecords[0].Target, srvRecords[0].Port, srvRecords[0].Priority, srvRecords[0].Weight))
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "SRV record: "+fmt.Sprintf("addr=%s, port=%d, priority=%d, weight=%d", srvRecords[0].Target, srvRecords[0].Port, srvRecords[0].Priority, srvRecords[0].Weight))
+		}
 		if OverridePort {
 			newDest.Port = net.Port(srvRecords[0].Port)
 		}
@@ -171,14 +177,20 @@ func checkAddressPortStrategy(ctx context.Context, dest net.Destination, sockopt
 		return &newDest, nil
 	}
 	if OverrideBy == "txt" {
-		errors.LogDebug(ctx, "query TXT record for "+dest.Address.String())
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "query TXT record for "+dest.Address.String())
+		}
 		txtRecords, err := net.DefaultResolver.LookupTXT(ctx, dest.Address.String())
 		if err != nil {
-			errors.LogError(ctx, "failed to lookup SRV record: "+err.Error())
+			if errors.ErrorEnabled() {
+				errors.LogError(ctx, "failed to lookup SRV record: "+err.Error())
+			}
 			return nil, errors.New("failed to lookup SRV record").Base(err)
 		}
 		for _, txtRecord := range txtRecords {
-			errors.LogDebug(ctx, "TXT record: "+txtRecord)
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "TXT record: "+txtRecord)
+			}
 			addr_s, port_s, _ := net.SplitHostPort(string(txtRecord))
 			addr := net.ParseAddress(addr_s)
 			port, err := net.PortFromString(port_s)
@@ -220,7 +232,9 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
 	}
 
 	if newDest, err := checkAddressPortStrategy(ctx, dest, sockopt); err == nil && newDest != nil {
-		errors.LogInfo(ctx, "replace destination with "+newDest.String())
+		if errors.InfoEnabled() {
+			errors.LogInfo(ctx, "replace destination with "+newDest.String())
+		}
 		dest = *newDest
 	}
 
@@ -232,13 +246,19 @@ func DialSystem(ctx context.Context, dest net.Destination, sockopt *SocketConfig
 		ips, err := LookupForIP(ctx, dest.Address.Domain(), finalStrategy, src)
 		if err != nil {
 			if sockopt.DomainStrategy.ForceIP() {
-				errors.LogErrorInner(ctx, err, "failed to resolve ip for: ", dest.Address.Domain())
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to resolve ip for: ", dest.Address.Domain())
+				}
 				return nil, err
 			}
-			errors.LogInfoInner(ctx, err, "failed to resolve ip for: ", dest.Address.Domain(), ", but continue due to USEIP* strategy")
+			if errors.InfoEnabled() {
+				errors.LogInfoInner(ctx, err, "failed to resolve ip for: ", dest.Address.Domain(), ", but continue due to USEIP* strategy")
+			}
 		} else if sockopt.HappyEyeballs == nil || sockopt.HappyEyeballs.TryDelayMs == 0 || sockopt.HappyEyeballs.MaxConcurrentTry == 0 || len(ips) < 2 || len(sockopt.DialerProxy) > 0 || dest.Network != net.Network_TCP {
 			dest.Address = net.IPAddress(ips[dice.Roll(len(ips))])
-			errors.LogInfo(ctx, "replace destination with "+dest.String())
+			if errors.InfoEnabled() {
+				errors.LogInfo(ctx, "replace destination with "+dest.String())
+			}
 		} else {
 			return TcpRaceDial(ctx, src, ips, dest.Port, sockopt, dest.Address.String())
 		}
@@ -312,7 +332,9 @@ func TcpRaceDial(ctx context.Context, src net.Address, ips []net.IP, port net.Po
 	activeNum := uint32(0)
 	timer := time.NewTimer(0)
 	var winConn net.Conn
-	errors.LogDebug(ctx, "happy eyeballs racing dial for ", domain, " with IPs ", ips)
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "happy eyeballs racing dial for ", domain, " with IPs ", ips)
+	}
 	for {
 		select {
 		case r := <-resultCh:
@@ -337,7 +359,9 @@ func TcpRaceDial(ctx context.Context, src net.Address, ips []net.IP, port net.Po
 					timer.Stop()
 					if winConn == nil {
 						winConn = r.conn
-						errors.LogDebug(ctx, "happy eyeballs established connection for ", domain, " with IP ", ips[r.index])
+						if errors.DebugEnabled() {
+							errors.LogDebug(ctx, "happy eyeballs established connection for ", domain, " with IP ", ips[r.index])
+						}
 					} else {
 						r.conn.Close()
 					}
@@ -353,7 +377,9 @@ func TcpRaceDial(ctx context.Context, src net.Address, ips []net.IP, port net.Po
 					continue
 				}
 				if activeNum == 0 {
-					errors.LogDebugInner(ctx, r.err, "happy eyeballs no connection established for ", domain)
+					if errors.DebugEnabled() {
+						errors.LogDebugInner(ctx, r.err, "happy eyeballs no connection established for ", domain)
+					}
 					return nil, r.err
 				}
 				timer.Stop()

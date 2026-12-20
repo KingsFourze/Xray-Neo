@@ -75,13 +75,17 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 		firstbyte := make([]byte, 1)
 		if n, err := conn.Read(firstbyte); n == 0 {
 			if goerrors.Is(err, io.EOF) {
-				errors.LogInfo(ctx, "Connection closed immediately, likely health check connection")
+				if errors.InfoEnabled() {
+					errors.LogInfo(ctx, "Connection closed immediately, likely health check connection")
+				}
 				return nil
 			}
 			return errors.New("failed to read from connection").Base(err)
 		}
 		if firstbyte[0] != 5 && firstbyte[0] != 4 { // Check if it is Socks5/4/4a
-			errors.LogDebug(ctx, "Not Socks request, try to parse as HTTP request")
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "Not Socks request, try to parse as HTTP request")
+			}
 			return s.httpServer.ProcessWithFirstbyte(ctx, network, conn, dispatcher, firstbyte...)
 		}
 		return s.processTCP(ctx, conn, dispatcher, firstbyte)
@@ -93,7 +97,9 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatcher routing.Dispatcher, firstbyte []byte) error {
 	plcy := s.policy()
 	if err := conn.SetReadDeadline(time.Now().Add(plcy.Timeouts.Handshake)); err != nil {
-		errors.LogInfoInner(ctx, err, "failed to set deadline")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "failed to set deadline")
+		}
 	}
 
 	inbound := session.InboundFromContext(ctx)
@@ -133,12 +139,16 @@ func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatche
 	}
 
 	if err := conn.SetReadDeadline(time.Time{}); err != nil {
-		errors.LogInfoInner(ctx, err, "failed to clear deadline")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "failed to clear deadline")
+		}
 	}
 
 	if request.Command == protocol.RequestCommandTCP {
 		dest := request.Destination()
-		errors.LogInfo(ctx, "TCP Connect request to ", dest)
+		if errors.InfoEnabled() {
+			errors.LogInfo(ctx, "TCP Connect request to ", dest)
+		}
 		if inbound.Source.IsValid() && log.AccessEnabled() {
 			ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
 				From:   inbound.Source,
@@ -192,7 +202,9 @@ func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatche
 func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dispatcher routing.Dispatcher) error {
 	udpServer := routing.NewUDPDispatcher(dispatcher, func(ctx context.Context, packet *udp_proto.Packet) {
 		payload := packet.Payload
-		errors.LogDebug(ctx, "writing back UDP response with ", payload.Len(), " bytes")
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "writing back UDP response with ", payload.Len(), " bytes")
+		}
 
 		request := protocol.RequestHeaderFromContext(ctx)
 		if request == nil {
@@ -212,7 +224,9 @@ func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dis
 		payload.Release()
 
 		if err != nil {
-			errors.LogWarningInner(ctx, err, "failed to write UDP response")
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(ctx, err, "failed to write UDP response")
+			}
 			return
 		}
 
@@ -240,14 +254,18 @@ func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dis
 				newInbound.Local = net.DestinationFromAddr(conn.LocalAddr())
 				inbound = &newInbound
 				ctx = session.ContextWithInbound(ctx, inbound)
-				errors.LogInfo(ctx, "client UDP connection from ", inbound.Source)
+				if errors.InfoEnabled() {
+					errors.LogInfo(ctx, "client UDP connection from ", inbound.Source)
+				}
 			}
 		})
 
 		for _, payload := range mpayload {
 			request, err := DecodeUDPPacket(payload)
 			if err != nil {
-				errors.LogInfoInner(ctx, err, "failed to parse UDP request")
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(ctx, err, "failed to parse UDP request")
+				}
 				payload.Release()
 				continue
 			}
@@ -260,7 +278,9 @@ func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dis
 			destination := request.Destination()
 
 			currentPacketCtx := ctx
-			errors.LogDebug(ctx, "send packet to ", destination, " with ", payload.Len(), " bytes")
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "send packet to ", destination, " with ", payload.Len(), " bytes")
+			}
 			if inbound != nil && inbound.Source.IsValid() && log.AccessEnabled() {
 				currentPacketCtx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
 					From:   inbound.Source,

@@ -213,7 +213,9 @@ func sweepXUDP(now time.Time) {
 	}
 	XUDPManager.Unlock()
 	for _, x := range expired {
-		errors.LogDebug(context.Background(), "XUDP del ", x.GlobalID)
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "XUDP del ", x.GlobalID)
+		}
 		x.expire()
 	}
 }

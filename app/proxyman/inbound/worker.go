@@ -87,7 +87,9 @@ func (w *inboundWorker) handle(connCtx context.Context, conn stat.Connection) {
 
 	target, _ := internet.OriginalDestinationFromContext(ctx)
 	if w.gateway.Network == net.Network_TCP && target.IsValid() && w.isLoopback(target) {
-		errors.LogError(ctx, "loopback connection detected")
+		if errors.ErrorEnabled() {
+			errors.LogError(ctx, "loopback connection detected")
+		}
 		return
 	}
 
@@ -111,7 +113,9 @@ func (w *inboundWorker) handle(connCtx context.Context, conn stat.Connection) {
 	ctx = session.ContextWithOutbounds(ctx, []*session.Outbound{{Target: target}})
 	ctx = session.ContextWithContent(ctx, &session.Content{SniffingRequest: w.handler.SniffingRequest})
 	if err := w.handler.Proxy.Process(ctx, w.gateway.Network, conn, w.handler.dispatcher); err != nil {
-		errors.LogInfoInner(ctx, err, "connection ends")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "connection ends")
+		}
 	}
 }
 

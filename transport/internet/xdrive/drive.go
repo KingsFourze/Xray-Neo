@@ -289,7 +289,9 @@ func (s *driveStorage) delayRequests(h http.Header) {
 	if s.nextRequest.Before(s.coolUntil) {
 		s.nextRequest = s.coolUntil
 	}
-	errors.LogDebug(context.Background(), "xdrive cooldown ", time.Until(s.coolUntil))
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "xdrive cooldown ", time.Until(s.coolUntil))
+	}
 }
 
 // Reads and token refreshes share a pacing clock. Cleanup has its own clock.
@@ -529,7 +531,9 @@ func (s *driveStorage) requestAttempts(ctx context.Context, lane driveLane, meth
 		if stream != nil && stream.visibilityReads >= driveMediaVisibilityAttempts {
 			return data, err
 		}
-		errors.LogDebug(ctx, "xdrive request retry seq ", ctx.Value(mediaSeqKey{}), " method ", method, " attempt ", attempt+1, " err ", err)
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "xdrive request retry seq ", ctx.Value(mediaSeqKey{}), " method ", method, " attempt ", attempt+1, " err ", err)
+		}
 		if err := sleepContext(ctx, jitter(min(driveMaxBackoff, driveInitialBackoff<<(attempt-1)))); err != nil {
 			return data, err
 		}
@@ -762,7 +766,9 @@ func (s *driveStorage) readFrameStream(ctx context.Context, id string, f slotFra
 		if _, readErr = io.ReadFull(resp.Body, tag[:1]); readErr != io.EOF {
 			return errors.New("Drive media did not end at the declared length").Base(readErr)
 		}
-		errors.LogDebug(ctx, "xdrive span seq ", f.seq, " blocks ", from, "-", blocks, " status ", resp.StatusCode, " bytes ", length, " headers ", headers.Sub(started), " body ", time.Since(headers))
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "xdrive span seq ", f.seq, " blocks ", from, "-", blocks, " status ", resp.StatusCode, " bytes ", length, " headers ", headers.Sub(started), " body ", time.Since(headers))
+		}
 		return nil
 	}
 	for attempt, previousStart := 1, -1; attempt == 1 || sleepContext(ctx, driveInitialBackoff) == nil; attempt++ {
@@ -789,7 +795,9 @@ func (s *driveStorage) readFrameStream(ctx context.Context, id string, f slotFra
 			return err
 		}
 		previousStart = before // Two consecutive attempts must not both end at this offset.
-		errors.LogDebug(ctx, "xdrive span retry seq ", f.seq, " blocks ", first, "-", blocks, " emitted ", pos, " elapsed ", time.Since(started), " err ", err)
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "xdrive span retry seq ", f.seq, " blocks ", first, "-", blocks, " emitted ", pos, " elapsed ", time.Since(started), " err ", err)
+		}
 		ctx = context.WithValue(ctx, spanRescueKey{}, spanRescue{}) // Never shorten the resume.
 	}
 	return ctx.Err()

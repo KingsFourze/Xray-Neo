@@ -47,7 +47,9 @@ func New(ctx context.Context, config *Config) (*Instance, error) {
 		return nil, err
 	}
 
-	errors.LogDebug(ctx, "Logger started")
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "Logger started")
+	}
 	return g, nil
 }
 
@@ -156,7 +158,9 @@ func (g *Instance) DNSEnabled() bool {
 
 // Close implements common.Closable.Close().
 func (g *Instance) Close() error {
-	errors.LogDebug(context.Background(), "Logger closing")
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "Logger closing")
+	}
 
 	g.Lock()
 	defer g.Unlock()

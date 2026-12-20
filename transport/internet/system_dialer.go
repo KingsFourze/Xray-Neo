@@ -50,7 +50,9 @@ func resolveSrcAddr(network net.Network, src net.Address) net.Addr {
 }
 
 func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest net.Destination, sockopt *SocketConfig) (net.Conn, error) {
-	errors.LogDebug(ctx, "dialing to "+dest.String())
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "dialing to "+dest.String())
+	}
 
 	if dest.Network == net.Network_UDP {
 		destAddr, err := net.ResolveUDPAddr("udp", dest.NetAddr())
@@ -83,7 +85,9 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
 					var sockErr, controlErr error
 					controlErr = c.Control(func(fd uintptr) {
 						if sockErr = applyOutboundSocketOptions(network, destAddr.String(), fd, sockopt); sockErr != nil {
-							errors.LogInfoInner(ctx, sockErr, "failed to apply socket options")
+							if errors.InfoEnabled() {
+								errors.LogInfoInner(ctx, sockErr, "failed to apply socket options")
+							}
 						}
 					})
 					if _, ok := sockErr.(*BindError); ok {
@@ -162,7 +166,9 @@ func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest ne
 				var sockErr, controlErr error
 				controlErr = c.Control(func(fd uintptr) {
 					if sockErr = applyOutboundSocketOptions(network, address, fd, sockopt); sockErr != nil {
-						errors.LogInfoInner(ctx, sockErr, "failed to apply socket options")
+						if errors.InfoEnabled() {
+							errors.LogInfoInner(ctx, sockErr, "failed to apply socket options")
+						}
 					}
 				})
 				if _, ok := sockErr.(*BindError); ok {

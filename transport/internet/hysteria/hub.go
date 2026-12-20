@@ -184,7 +184,9 @@ func (l *Listener) handleClient(conn *quic.Conn) {
 	}
 	err := h3s.ServeQUICConn(conn)
 	_ = conn.CloseWithError(closeErrCodeOK, "")
-	errors.LogDebug(clientCtx, conn.RemoteAddr(), " ServeQUICConn exited with ", err)
+	if errors.DebugEnabled() {
+		errors.LogDebug(clientCtx, conn.RemoteAddr(), " ServeQUICConn exited with ", err)
+	}
 }
 
 func (l *Listener) keepAccepting() {
@@ -192,7 +194,9 @@ func (l *Listener) keepAccepting() {
 		conn, err := l.listener.Accept(l.ctx)
 		if err != nil {
 			if err != quic.ErrServerClosed && l.ctx.Err() == nil {
-				errors.LogErrorInner(l.ctx, err, "failed to serve hysteria")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(l.ctx, err, "failed to serve hysteria")
+				}
 			}
 			break
 		}
@@ -273,7 +277,9 @@ func Listen(ctx context.Context, address net.Address, port net.Port, streamSetti
 			Transport:  transport,
 			BufferPool: newMasqueradeProxyBufferPool(),
 			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-				errors.LogErrorInner(ctx, err, "HTTP reverse proxy error")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "HTTP reverse proxy error")
+				}
 				w.WriteHeader(http.StatusBadGateway)
 			},
 		}

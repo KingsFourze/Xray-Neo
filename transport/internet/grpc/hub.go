@@ -95,14 +95,20 @@ func Listen(ctx context.Context, address net.Address, port net.Port, settings *i
 	listener.s = s
 
 	if settings.SocketSettings != nil && settings.SocketSettings.AcceptProxyProtocol {
-		errors.LogWarning(ctx, "accepting PROXY protocol")
+		if errors.WarningEnabled() {
+			errors.LogWarning(ctx, "accepting PROXY protocol")
+		}
 	}
 
-	errors.LogDebug(ctx, "gRPC listen for service name `"+grpcSettings.getServiceName()+"` tun `"+grpcSettings.getTunStreamName()+"` multi tun `"+grpcSettings.getTunMultiStreamName()+"`")
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "gRPC listen for service name `"+grpcSettings.getServiceName()+"` tun `"+grpcSettings.getTunStreamName()+"` multi tun `"+grpcSettings.getTunMultiStreamName()+"`")
+	}
 	encoding.RegisterGRPCServiceServerX(s, listener, grpcSettings.getServiceName(), grpcSettings.getTunStreamName(), grpcSettings.getTunMultiStreamName())
 	go func() {
 		if err := s.Serve(listener.listener); err != nil {
-			errors.LogInfoInner(ctx, err, "Listener for gRPC ended")
+			if errors.InfoEnabled() {
+				errors.LogInfoInner(ctx, err, "Listener for gRPC ended")
+			}
 		}
 	}()
 

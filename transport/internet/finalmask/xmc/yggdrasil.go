@@ -384,7 +384,9 @@ func (c *serverConn) yggdrasilAllows(profile loginProfile) bool {
 // vanilla logs for a disconnected player, name and UUID, so an operator can
 // find the account.
 func logYggdrasilNotAllowed(profile loginProfile) {
-	xerrors.LogInfo(context.Background(), "XMC: player ", profile.Username, " (", formatMinecraftUUID(profile.UUID), ") passed Yggdrasil login but is not in the allow list")
+	if xerrors.InfoEnabled() {
+		xerrors.LogInfo(context.Background(), "XMC: player ", profile.Username, " (", formatMinecraftUUID(profile.UUID), ") passed Yggdrasil login but is not in the allow list")
+	}
 }
 
 // formatMinecraftUUID renders the canonical hyphenated form for logs.

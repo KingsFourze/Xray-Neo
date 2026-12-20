@@ -321,7 +321,9 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 			Email:  user.Email,
 		})
 	}
-	errors.LogInfo(ctx, "MASQUE: tunnel from ", inbound.Source, " assigned ", t.addrs)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "MASQUE: tunnel from ", inbound.Source, " assigned ", t.addrs)
+	}
 	return s.readFromTunnel(t)
 }
 
@@ -501,7 +503,9 @@ func (s *Server) HandleConnection(conn net.Conn, dest net.Destination) {
 	addr, _ := netip.AddrFromSlice(source.Address.IP())
 	t := s.lookup(addr.Unmap())
 	if t == nil || !t.track(conn) {
-		errors.LogInfo(s.ctx, "MASQUE: no tunnel for ", source, " to ", dest)
+		if errors.InfoEnabled() {
+			errors.LogInfo(s.ctx, "MASQUE: no tunnel for ", source, " to ", dest)
+		}
 		return
 	}
 	defer t.untrack(conn)
@@ -529,7 +533,9 @@ func (s *Server) HandleConnection(conn net.Conn, dest net.Destination) {
 			Email:  t.user.Email,
 		})
 	}
-	errors.LogInfo(ctx, "processing from ", source, " to ", dest)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "processing from ", source, " to ", dest)
+	}
 
 	writer := buf.NewWriter(conn)
 	if dest.Network == net.Network_TCP {
@@ -540,6 +546,8 @@ func (s *Server) HandleConnection(conn net.Conn, dest net.Destination) {
 		Writer: writer,
 	}
 	if err := s.dispatcher.DispatchLink(ctx, dest, link); err != nil {
-		errors.LogError(ctx, errors.New("connection closed").Base(err))
+		if errors.ErrorEnabled() {
+			errors.LogError(ctx, errors.New("connection closed").Base(err))
+		}
 	}
 }

@@ -110,7 +110,9 @@ func (t *Handler) Start() error {
 		internet.RegisterDialerController(func(network, address string, c syscall.RawConn) error {
 			iface := updater.Get()
 			if iface == nil {
-				errors.LogInfo(context.Background(), "[tun] falied to set interface > iface == nil")
+				if errors.InfoEnabled() {
+					errors.LogInfo(context.Background(), "[tun] falied to set interface > iface == nil")
+				}
 				return errors.New("iface not found")
 			}
 			var controlErr, sockErr error
@@ -132,7 +134,9 @@ func (t *Handler) Start() error {
 		})
 	}
 
-	errors.LogInfo(t.ctx, tunName, " created")
+	if errors.InfoEnabled() {
+		errors.LogInfo(t.ctx, tunName, " created")
+	}
 
 	tunStackOptions := StackOptions{
 		Tun:         tunInterface,
@@ -174,7 +178,9 @@ func (t *Handler) Start() error {
 	t.stack = tunStack
 	t.tun = tunInterface
 
-	errors.LogInfo(t.ctx, tunName, " up")
+	if errors.InfoEnabled() {
+		errors.LogInfo(t.ctx, tunName, " up")
+	}
 	return nil
 }
 
@@ -214,7 +220,9 @@ func (t *Handler) HandleConnection(conn net.Conn, destination net.Destination) {
 			Reason: "",
 		})
 	}
-	errors.LogInfo(ctx, "processing from ", source, " to ", destination)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "processing from ", source, " to ", destination)
+	}
 
 	// both kinds of connection are buf.Reader and buf.Writer, what they carry is counted on the way
 	reader := &buf.TimeoutWrapperReader{Reader: buf.NewReader(conn), Counter: t.uplinkCounter}
@@ -230,7 +238,9 @@ func (t *Handler) HandleConnection(conn net.Conn, destination net.Destination) {
 		Writer: writer,
 	}
 	if err := t.dispatcher.DispatchLink(ctx, destination, link); err != nil {
-		errors.LogError(ctx, errors.New("connection closed").Base(err))
+		if errors.ErrorEnabled() {
+			errors.LogError(ctx, errors.New("connection closed").Base(err))
+		}
 	}
 }
 

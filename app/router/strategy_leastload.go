@@ -90,7 +90,9 @@ func (s *LeastLoadStrategy) pickOutbounds(candidates []string) []*node {
 // with 'balancer.fallbackTag', it means: selects qualified nodes or use the fallback.
 func (s *LeastLoadStrategy) selectLeastLoad(nodes []*node) []*node {
 	if len(nodes) == 0 {
-		errors.LogInfo(s.ctx, "least load: no qualified outbound")
+		if errors.InfoEnabled() {
+			errors.LogInfo(s.ctx, "least load: no qualified outbound")
+		}
 		return nil
 	}
 	expected := int(s.settings.Expected)
@@ -118,7 +120,9 @@ func (s *LeastLoadStrategy) selectLeastLoad(nodes []*node) []*node {
 		}
 		// don't continue if find expected selects
 		if count >= expected {
-			errors.LogDebug(s.ctx, "applied baseline: ", baseline)
+			if errors.DebugEnabled() {
+				errors.LogDebug(s.ctx, "applied baseline: ", baseline)
+			}
 			break
 		}
 	}
@@ -130,12 +134,16 @@ func (s *LeastLoadStrategy) selectLeastLoad(nodes []*node) []*node {
 
 func (s *LeastLoadStrategy) getNodes(candidates []string) []*node {
 	if s.observer == nil {
-		errors.LogError(s.ctx, "observer is nil")
+		if errors.ErrorEnabled() {
+			errors.LogError(s.ctx, "observer is nil")
+		}
 		return make([]*node, 0)
 	}
 	observeResult, err := s.observer.GetObservation(s.ctx)
 	if err != nil {
-		errors.LogInfoInner(s.ctx, err, "cannot get observation")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(s.ctx, err, "cannot get observation")
+		}
 		return make([]*node, 0)
 	}
 

@@ -256,7 +256,9 @@ func (c *Client) establish(ctx context.Context) (*tunnel, error) {
 		conn.Close()
 		return nil, err
 	}
-	errors.LogInfo(ctx, "MASQUE: tunnel established from ", mconn.LocalAddrs())
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "MASQUE: tunnel established from ", mconn.LocalAddrs())
+	}
 	return t, nil
 }
 
@@ -310,7 +312,9 @@ func newTunnel(ctx context.Context, conn stat.Connection, local []netip.Addr, re
 		}
 	}
 	if len(dns) == 0 {
-		errors.LogWarning(ctx, "MASQUE: no remote DNS server is reachable from the assigned addresses ", local, ", domain names will fail to resolve")
+		if errors.WarningEnabled() {
+			errors.LogWarning(ctx, "MASQUE: no remote DNS server is reachable from the assigned addresses ", local, ", domain names will fail to resolve")
+		}
 		dns = remoteDNS
 	}
 
@@ -339,7 +343,9 @@ func (t *tunnel) readFromTunnel() {
 			if go_errors.Is(err, io.ErrShortBuffer) {
 				continue
 			}
-			errors.LogInfoInner(context.Background(), err, "MASQUE: tunnel closed")
+			if errors.InfoEnabled() {
+				errors.LogInfoInner(context.Background(), err, "MASQUE: tunnel closed")
+			}
 			return
 		}
 		t.dev.Write([][]byte{b[:n]}, 0)

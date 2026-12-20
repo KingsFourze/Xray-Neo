@@ -138,7 +138,9 @@ func (r *TCPResolver) worker() {
 		case p = <-r.sendCh:
 		}
 		if err := r.do(&conn, &buf, p); err != nil {
-			errors.LogErrorInner(context.Background(), err, "do err")
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(context.Background(), err, "do err")
+			}
 		}
 	}
 }

@@ -109,7 +109,9 @@ func (s *Server) ProcessWithFirstbyte(ctx context.Context, network net.Network, 
 
 Start:
 	if err := conn.SetReadDeadline(time.Now().Add(s.policy().Timeouts.Handshake)); err != nil {
-		errors.LogInfoInner(ctx, err, "failed to set read deadline")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "failed to set read deadline")
+		}
 	}
 
 	request, err := http.ReadRequest(reader)
@@ -127,9 +129,13 @@ Start:
 		}
 	}
 
-	errors.LogInfo(ctx, "request to Method [", request.Method, "] Host [", request.Host, "] with URL [", request.URL, "]")
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "request to Method [", request.Method, "] Host [", request.Host, "] with URL [", request.URL, "]")
+	}
 	if err := conn.SetReadDeadline(time.Time{}); err != nil {
-		errors.LogDebugInner(ctx, err, "failed to clear read deadline")
+		if errors.DebugEnabled() {
+			errors.LogDebugInner(ctx, err, "failed to clear read deadline")
+		}
 	}
 
 	defaultPort := net.Port(80)
@@ -281,7 +287,9 @@ func (s *Server) handlePlainHTTP(ctx context.Context, request *http.Request, wri
 			}
 			defer response.Body.Close()
 		} else {
-			errors.LogWarningInner(ctx, err, "failed to read response from ", request.Host)
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(ctx, err, "failed to read response from ", request.Host)
+			}
 			response = &http.Response{
 				Status:        "Service Unavailable",
 				StatusCode:    503,

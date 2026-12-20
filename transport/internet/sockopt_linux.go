@@ -69,7 +69,9 @@ func applyOutboundSocketOptions(network string, address string, fd uintptr, conf
 	if len(config.CustomSockopt) > 0 {
 		for _, custom := range config.CustomSockopt {
 			if custom.System != "" && custom.System != runtime.GOOS {
-				errors.LogDebug(context.Background(), "CustomSockopt system not match: ", "want ", custom.System, " got ", runtime.GOOS)
+				if errors.DebugEnabled() {
+					errors.LogDebug(context.Background(), "CustomSockopt system not match: ", "want ", custom.System, " got ", runtime.GOOS)
+				}
 				continue
 			}
 			// Skip unwanted network type
@@ -177,7 +179,9 @@ func applyInboundSocketOptions(network string, fd uintptr, config *SocketConfig)
 	if len(config.CustomSockopt) > 0 {
 		for _, custom := range config.CustomSockopt {
 			if custom.System != "" && custom.System != runtime.GOOS {
-				errors.LogDebug(context.Background(), "CustomSockopt system not match: ", "want ", custom.System, " got ", runtime.GOOS)
+				if errors.DebugEnabled() {
+					errors.LogDebug(context.Background(), "CustomSockopt system not match: ", "want ", custom.System, " got ", runtime.GOOS)
+				}
 				continue
 			}
 			// Skip unwanted network type
@@ -268,7 +272,9 @@ func GetOriginalDestination(conn stat.Connection) (net.Destination, error) {
 		}
 		addr, err := syscall.GetsockoptIPv6MTUInfo(int(fd), level, SO_ORIGINAL_DST)
 		if err != nil {
-			errors.LogInfoInner(context.Background(), err, "failed to call getsockopt")
+			if errors.InfoEnabled() {
+				errors.LogInfoInner(context.Background(), err, "failed to call getsockopt")
+			}
 			return
 		}
 		ip := (*[4]byte)(unsafe.Pointer(&addr.Addr.Flowinfo))[:4]

@@ -69,7 +69,9 @@ func (c *Client) Process(ctx context.Context, link *buf.Link) error {
 	}
 	conn = c.parent.WrapStatConn(conn)
 	defer conn.Close()
-	errors.LogInfo(ctx, "tunneling request to ", target, " via ", target.Network, ":", c.server.Destination.NetAddr())
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "tunneling request to ", target, " via ", target.Network, ":", c.server.Destination.NetAddr())
+	}
 
 	sessionPolicy := c.policyManager.ForLevel(0)
 	ctx, cancel := context.WithCancel(ctx)

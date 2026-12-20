@@ -42,7 +42,9 @@ func (u *udpConnectionHandler) HandlePacket(src net.Destination, dst net.Destina
 	conn, found := u.udpConns[src]
 	if found {
 		if !conn.queue.push(data) {
-			errors.LogDebug(context.Background(), "drop udp with size ", data.Len(), " to ", dst.NetAddr(), " original ", conn.dst.NetAddr(), " > queue full")
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "drop udp with size ", data.Len(), " to ", dst.NetAddr(), " original ", conn.dst.NetAddr(), " > queue full")
+			}
 			data.Release()
 		}
 		u.RUnlock()
@@ -67,7 +69,9 @@ func (u *udpConnectionHandler) HandlePacket(src net.Destination, dst net.Destina
 
 	// queue the packet for the reader of the connection, or discard it
 	if !conn.queue.push(data) {
-		errors.LogDebug(context.Background(), "drop udp with size ", data.Len(), " to ", dst.NetAddr(), " original ", conn.dst.NetAddr(), " > queue full 2")
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "drop udp with size ", data.Len(), " to ", dst.NetAddr(), " original ", conn.dst.NetAddr(), " > queue full 2")
+		}
 		data.Release()
 	}
 }
@@ -135,7 +139,9 @@ func (c *udpConn) WriteMultiBuffer(mb buf.MultiBuffer) error {
 		dst := c.dst
 		if b.UDP != nil {
 			if b.UDP.Address.Family().IsDomain() {
-				errors.LogError(context.Background(), "impossible domain packet ", b.UDP, " reply via original target ", dst)
+				if errors.ErrorEnabled() {
+					errors.LogError(context.Background(), "impossible domain packet ", b.UDP, " reply via original target ", dst)
+				}
 			} else {
 				dst = *b.UDP
 			}

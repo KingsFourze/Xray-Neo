@@ -57,7 +57,9 @@ func (p *PublicEndpoint) ProxySettings() *serial.TypedMessage  { return nil }
 func (p *PublicEndpoint) Dispatch(ctx context.Context, link *buf.Link) {
 	reader, writer := link.Reader, link.Writer
 	if err := p.HandleConnection(ctx, link); err != nil {
-		errors.LogInfoInner(ctx, err, "failed to process reverse connection")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "failed to process reverse connection")
+		}
 		common.Interrupt(writer)
 		common.Interrupt(reader)
 	}

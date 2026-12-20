@@ -14,7 +14,9 @@ import (
 func sniffFakeDNS(ctx context.Context, engine dns.FakeDNSEngine, target net.Destination) (SniffResult, error) {
 	if target.Network == net.Network_TCP || target.Network == net.Network_UDP {
 		if domain := engine.GetDomainFromFakeDNS(target.Address); domain != "" {
-			errors.LogInfo(ctx, "fake dns got domain: ", domain, " for ip: ", target.Address)
+			if errors.InfoEnabled() {
+				errors.LogInfo(ctx, "fake dns got domain: ", domain, " for ip: ", target.Address)
+			}
 			return &fakeDNSSniffResult{domainName: domain}, nil
 		}
 	}

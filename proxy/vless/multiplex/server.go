@@ -35,7 +35,9 @@ func (w *ServerWorker) dispatchFlow(ctx context.Context, dest net.Destination, f
 		w.cancel(err)
 		flow.Interrupt()
 		flow.finish(true)
-		errors.LogInfoInner(ctx, err, "failed to dispatch request to ", dest)
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "failed to dispatch request to ", dest)
+		}
 	}
 }
 
@@ -55,7 +57,9 @@ func (w *ServerWorker) handleStatusNew(ctx context.Context, meta *FrameMetadata,
 			ctx = session.ContextWithInbound(ctx, &newInbound)
 		}
 	}
-	errors.LogInfo(ctx, "received request for ", meta.Target)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "received request for ", meta.Target)
+	}
 	if log.AccessEnabled() {
 		msg := &log.AccessMessage{
 			To:     meta.Target,

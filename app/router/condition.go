@@ -311,7 +311,9 @@ func NewProcessNameMatcher(names []string) *ProcessNameMatcher {
 		if name == "xray/" {
 			xrayPath, err := os.Executable()
 			if err != nil {
-				errors.LogError(context.Background(), "Failed to get xray executable path: ", err)
+				if errors.ErrorEnabled() {
+					errors.LogError(context.Background(), "Failed to get xray executable path: ", err)
+				}
 				continue
 			}
 			name = xrayPath
@@ -371,7 +373,9 @@ func (m *ProcessNameMatcher) Apply(ctx routing.Context) bool {
 	pid, name, absPath, err := net.FindProcess(network, srcIP, srcPort, dstIP, dstPort)
 	if err != nil {
 		if err != net.ErrNotLocal {
-			errors.LogError(context.Background(), "Unables to find local process name: ", err)
+			if errors.ErrorEnabled() {
+				errors.LogError(context.Background(), "Unables to find local process name: ", err)
+			}
 		}
 		return false
 	}

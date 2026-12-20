@@ -81,7 +81,9 @@ func (b *Balancer) PickOutbound() (string, error) {
 	candidates, err := b.SelectOutbounds()
 	if err != nil {
 		if b.fallbackTag != "" {
-			errors.LogInfo(context.Background(), "fallback to [", b.fallbackTag, "], due to error: ", err)
+			if errors.InfoEnabled() {
+				errors.LogInfo(context.Background(), "fallback to [", b.fallbackTag, "], due to error: ", err)
+			}
 			return b.fallbackTag, nil
 		}
 		return "", err
@@ -94,7 +96,9 @@ func (b *Balancer) PickOutbound() (string, error) {
 	}
 	if tag == "" {
 		if b.fallbackTag != "" {
-			errors.LogInfo(context.Background(), "fallback to [", b.fallbackTag, "], due to empty tag returned")
+			if errors.InfoEnabled() {
+				errors.LogInfo(context.Background(), "fallback to [", b.fallbackTag, "], due to empty tag returned")
+			}
 			return b.fallbackTag, nil
 		}
 		// will use default handler

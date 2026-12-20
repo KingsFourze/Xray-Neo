@@ -162,7 +162,9 @@ func (h *Handler) Dispatch(ctx context.Context, link *buf.Link) {
 	ob := outbounds[len(outbounds)-1]
 	if h.senderSettings != nil && h.senderSettings.TargetStrategy.HasStrategy() && ob.Target.Address.Family().IsDomain() {
 		if session.SkipDNSResolveFromContext(ctx) {
-			errors.LogInfo(ctx, "bypassing targetStrategy ", h.senderSettings.TargetStrategy, " for ", ob.Target, "; preserving target domain")
+			if errors.InfoEnabled() {
+				errors.LogInfo(ctx, "bypassing targetStrategy ", h.senderSettings.TargetStrategy, " for ", ob.Target, "; preserving target domain")
+			}
 		} else {
 			strategy := h.senderSettings.TargetStrategy
 			if ob.Target.Network == net.Network_UDP && ob.OriginalTarget.Address != nil {
@@ -170,7 +172,9 @@ func (h *Handler) Dispatch(ctx context.Context, link *buf.Link) {
 			}
 			ips, err := internet.LookupForIP(ctx, ob.Target.Address.Domain(), strategy, nil)
 			if err != nil {
-				errors.LogInfoInner(ctx, err, "failed to resolve ip for target ", ob.Target.Address.Domain())
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(ctx, err, "failed to resolve ip for target ", ob.Target.Address.Domain())
+				}
 				if h.senderSettings.TargetStrategy.ForceIP() {
 					err := errors.New("failed to resolve ip for target ", ob.Target.Address.Domain()).Base(err)
 					session.SubmitOutboundErrorToOriginator(ctx, err)
@@ -182,7 +186,9 @@ func (h *Handler) Dispatch(ctx context.Context, link *buf.Link) {
 			} else {
 				unchangedDomain := ob.Target.Address.Domain()
 				ob.Target.Address = net.IPAddress(ips[dice.Roll(len(ips))])
-				errors.LogInfo(ctx, "target: ", unchangedDomain, " resolved to: ", ob.Target.Address.String())
+				if errors.InfoEnabled() {
+					errors.LogInfo(ctx, "target: ", unchangedDomain, " resolved to: ", ob.Target.Address.String())
+				}
 			}
 		}
 	}
@@ -215,7 +221,9 @@ func (h *Handler) Dispatch(ctx context.Context, link *buf.Link) {
 		// Ensure outbound ray is properly closed.
 		err := errors.New("failed to process outbound traffic").Base(err)
 		session.SubmitOutboundErrorToOriginator(ctx, err)
-		errors.LogInfo(ctx, err.Error())
+		if errors.InfoEnabled() {
+			errors.LogInfo(ctx, err.Error())
+		}
 		common.Interrupt(writer)
 	} else {
 		if errC != nil && goerrors.Is(errC, io.ErrClosedPipe) {
@@ -240,14 +248,18 @@ func (h *Handler) SetOutboundGateway(ctx context.Context, ob *session.Outbound) 
 			if inbound := session.InboundFromContext(ctx); inbound != nil {
 				if inbound.Local.IsValid() && inbound.Local.Address.Family().IsIP() {
 					ob.Gateway = inbound.Local.Address
-					errors.LogDebug(ctx, "use inbound local ip as sendthrough: ", inbound.Local.Address.String())
+					if errors.DebugEnabled() {
+						errors.LogDebug(ctx, "use inbound local ip as sendthrough: ", inbound.Local.Address.String())
+					}
 				}
 			}
 		case domain == "srcip":
 			if inbound := session.InboundFromContext(ctx); inbound != nil {
 				if inbound.Source.IsValid() && inbound.Source.Address.Family().IsIP() {
 					ob.Gateway = inbound.Source.Address
-					errors.LogDebug(ctx, "use inbound source ip as sendthrough: ", inbound.Source.Address.String())
+					if errors.DebugEnabled() {
+						errors.LogDebug(ctx, "use inbound source ip as sendthrough: ", inbound.Source.Address.String())
+					}
 				}
 			}
 		default: // case addr.Family().IsDomain():

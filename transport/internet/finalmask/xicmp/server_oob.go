@@ -162,7 +162,9 @@ func (c *xicmpConnServer) recv4() {
 				}
 				continue
 			}
-			errors.LogErrorInner(context.Background(), err, "recv err 4")
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(context.Background(), err, "recv err 4")
+			}
 			return
 		}
 
@@ -243,7 +245,9 @@ func (c *xicmpConnServer) recv6() {
 				}
 				continue
 			}
-			errors.LogErrorInner(context.Background(), err, "recv err 6")
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(context.Background(), err, "recv err 6")
+			}
 			return
 		}
 
@@ -317,14 +321,18 @@ func (c *xicmpConnServer) ReadFrom(p []byte) (n int, addr net.Addr, err error) {
 
 func (c *xicmpConnServer) WriteTo(p []byte, addr net.Addr) (n int, err error) {
 	if len(p)+8 > internet.UDPSize {
-		errors.LogError(context.Background(), "drop packet to ", addr, " with size ", len(p))
+		if errors.ErrorEnabled() {
+			errors.LogError(context.Background(), "drop packet to ", addr, " with size ", len(p))
+		}
 		return 0, nil
 	}
 
 	c.mu.Lock()
 	r, ok := c.rec[addr.String()]
 	if !ok {
-		errors.LogError(context.Background(), "drop packet to ", addr, " with size ", len(p))
+		if errors.ErrorEnabled() {
+			errors.LogError(context.Background(), "drop packet to ", addr, " with size ", len(p))
+		}
 		c.mu.Unlock()
 		return 0, nil
 	}
@@ -348,7 +356,9 @@ func (c *xicmpConnServer) WriteTo(p []byte, addr net.Addr) (n int, err error) {
 	}
 
 	if err != nil {
-		errors.LogErrorInner(context.Background(), err, "send err")
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(context.Background(), err, "send err")
+		}
 		return 0, err
 	}
 	return len(p), nil

@@ -31,7 +31,9 @@ func (w *inboundWorker) listenUDP(ctx context.Context) (internet.Listener, error
 	if err != nil {
 		return nil, err
 	}
-	errors.LogInfo(ctx, "listening UDP on ", address, ":", port)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "listening UDP on ", address, ":", port)
+	}
 
 	ctx, cancel := context.WithCancel(ctx)
 	udpConn, _ := pktConn.(*net.UDPConn)
@@ -107,7 +109,9 @@ func (l *udpListener) readLoop() {
 		}
 
 		if err != nil {
-			errors.LogInfoInner(context.Background(), err, "failed to read UDP msg")
+			if errors.InfoEnabled() {
+				errors.LogInfoInner(context.Background(), err, "failed to read UDP msg")
+			}
 			buffer.Release()
 			return
 		}
@@ -124,9 +128,13 @@ func (l *udpListener) readLoop() {
 		if l.recvOrigDest && noob > 0 {
 			payload.Target = internet.RetrieveOriginalDest(oobBytes[:noob])
 			if payload.Target.IsValid() {
-				errors.LogDebug(context.Background(), "UDP original destination: ", payload.Target)
+				if errors.DebugEnabled() {
+					errors.LogDebug(context.Background(), "UDP original destination: ", payload.Target)
+				}
 			} else {
-				errors.LogInfo(context.Background(), "failed to read UDP original destination")
+				if errors.InfoEnabled() {
+					errors.LogInfo(context.Background(), "failed to read UDP original destination")
+				}
 			}
 		}
 

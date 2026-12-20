@@ -133,7 +133,9 @@ func (d *downloader) downloadOne(asset *Asset) (stage, error) {
 	if err != nil {
 		return stage{}, err
 	}
-	errors.LogInfo(d.ctx, "downloading geodata asset from ", asset.Url, " to ", target)
+	if errors.InfoEnabled() {
+		errors.LogInfo(d.ctx, "downloading geodata asset from ", asset.Url, " to ", target)
+	}
 
 	temp, err := tempFile(target, ".tmp")
 	if err != nil {

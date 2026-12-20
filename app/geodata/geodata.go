@@ -68,7 +68,9 @@ func New(ctx context.Context, config *Config, dispatcher routing.Dispatcher) (*I
 		cron.WithLogger(cron.DiscardLogger),
 	)
 	g.tasker.Schedule(schedule, cron.FuncJob(g.execute))
-	errors.LogInfo(ctx, "scheduled geodata reload with cron: ", config.Cron)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "scheduled geodata reload with cron: ", config.Cron)
+	}
 
 	return g, nil
 }
@@ -81,7 +83,9 @@ func (g *Instance) execute() {
 		err = reload()
 	}
 	if err != nil {
-		errors.LogErrorInner(context.Background(), err, "scheduled geodata reload failed")
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(context.Background(), err, "scheduled geodata reload failed")
+		}
 	}
 }
 
@@ -98,7 +102,9 @@ func (g *Instance) reloadWithUpdate() error {
 	}
 
 	if err := reload(); err != nil {
-		errors.LogErrorInner(context.Background(), err, "failed to reload geodata after downloading assets, rolling back")
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(context.Background(), err, "failed to reload geodata after downloading assets, rolling back")
+		}
 		rollbackErr := tx.rollback()
 		return errors.Combine(err, rollbackErr)
 	}

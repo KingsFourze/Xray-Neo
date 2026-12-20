@@ -57,7 +57,9 @@ func (d *dialer) Close() error {
 }
 
 func (d *dialer) Dial(ctx context.Context, dest net.Destination) (stat.Connection, error) {
-	errors.LogInfo(ctx, "creating connection to ", dest)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "creating connection to ", dest)
+	}
 
 	conn, err := d.dialgRPC(ctx, dest)
 	if err != nil {
@@ -75,7 +77,9 @@ func (d *dialer) dialgRPC(ctx context.Context, dest net.Destination) (net.Conn, 
 	}
 	client := encoding.NewGRPCServiceClient(conn)
 	if grpcSettings.MultiMode {
-		errors.LogDebug(ctx, "using gRPC multi mode service name: `"+grpcSettings.getServiceName()+"` stream name: `"+grpcSettings.getTunMultiStreamName()+"`")
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "using gRPC multi mode service name: `"+grpcSettings.getServiceName()+"` stream name: `"+grpcSettings.getTunMultiStreamName()+"`")
+		}
 		grpcService, err := client.(encoding.GRPCServiceClientX).TunMultiCustomName(ctx, grpcSettings.getServiceName(), grpcSettings.getTunMultiStreamName())
 		if err != nil {
 			return nil, errors.New("Cannot dial gRPC").Base(err)
@@ -83,7 +87,9 @@ func (d *dialer) dialgRPC(ctx context.Context, dest net.Destination) (net.Conn, 
 		return encoding.NewMultiHunkConn(grpcService, nil, nil), nil
 	}
 
-	errors.LogDebug(ctx, "using gRPC tun mode service name: `"+grpcSettings.getServiceName()+"` stream name: `"+grpcSettings.getTunStreamName()+"`")
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "using gRPC tun mode service name: `"+grpcSettings.getServiceName()+"` stream name: `"+grpcSettings.getTunStreamName()+"`")
+	}
 	grpcService, err := client.(encoding.GRPCServiceClientX).TunCustomName(ctx, grpcSettings.getServiceName(), grpcSettings.getTunStreamName())
 	if err != nil {
 		return nil, errors.New("Cannot dial gRPC").Base(err)

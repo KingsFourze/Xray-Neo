@@ -260,12 +260,18 @@ func (s *Server) Start() error {
 	}
 	logger := &device.Logger{
 		Verbosef: func(format string, args ...any) {
+			if !log.Enabled(log.Severity_Debug) {
+				return
+			}
 			log.Record(&log.GeneralMessage{
 				Severity: log.Severity_Debug,
 				Content:  fmt.Sprintf(format, args...),
 			})
 		},
 		Errorf: func(format string, args ...any) {
+			if !log.Enabled(log.Severity_Error) {
+				return
+			}
 			log.Record(&log.GeneralMessage{
 				Severity: log.Severity_Error,
 				Content:  fmt.Sprintf(format, args...),
@@ -306,7 +312,9 @@ func (s *Server) HandleConnection(conn net.Conn, dest net.Destination) {
 
 	remote := conn.RemoteAddr()
 	if remote == nil {
-		errors.LogError(s.ctx, "nil remote")
+		if errors.ErrorEnabled() {
+			errors.LogError(s.ctx, "nil remote")
+		}
 		return
 	}
 
@@ -317,13 +325,17 @@ func (s *Server) HandleConnection(conn net.Conn, dest net.Destination) {
 	case *net.UDPAddr:
 		addr, _ = netip.AddrFromSlice(v.IP)
 	default:
-		errors.LogError(s.ctx, "invalid addr type ", reflect.TypeOf(v))
+		if errors.ErrorEnabled() {
+			errors.LogError(s.ctx, "invalid addr type ", reflect.TypeOf(v))
+		}
 		return
 	}
 
 	user := s.GetUserByAddr(s.ctx, addr)
 	if user == nil {
-		errors.LogError(s.ctx, "nil user form ", remote, " to ", dest)
+		if errors.ErrorEnabled() {
+			errors.LogError(s.ctx, "nil user form ", remote, " to ", dest)
+		}
 		return
 	}
 
@@ -354,7 +366,9 @@ func (s *Server) HandleConnection(conn net.Conn, dest net.Destination) {
 			Reason: "",
 		})
 	}
-	errors.LogInfo(ctx, "processing from ", source, " to ", dest)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "processing from ", source, " to ", dest)
+	}
 
 	writer := buf.NewWriter(conn)
 	if dest.Network == net.Network_TCP {
@@ -365,7 +379,9 @@ func (s *Server) HandleConnection(conn net.Conn, dest net.Destination) {
 		Writer: writer,
 	}
 	if err := s.dispatcher.DispatchLink(ctx, dest, link); err != nil {
-		errors.LogError(ctx, errors.New("connection closed").Base(err))
+		if errors.ErrorEnabled() {
+			errors.LogError(ctx, errors.New("connection closed").Base(err))
+		}
 	}
 }
 

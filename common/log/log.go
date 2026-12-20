@@ -78,6 +78,11 @@ func GetSeverity() Severity {
 	return Severity_Debug
 }
 
+// Enabled reports whether a message with the given severity would be recorded.
+func Enabled(severity Severity) bool {
+	return GetSeverity() >= severity
+}
+
 var logHandler atomic.Pointer[Handler]
 
 // RegisterHandler registers a new handler as current log handler. Previous registered handler will be discarded.

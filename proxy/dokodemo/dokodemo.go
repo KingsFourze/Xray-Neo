@@ -68,7 +68,9 @@ func (d *DokodemoDoor) policy() policy.Session {
 
 // Process implements proxy.Inbound.
 func (d *DokodemoDoor) Process(ctx context.Context, network net.Network, conn stat.Connection, dispatcher routing.Dispatcher) error {
-	errors.LogDebug(ctx, "processing connection from: ", conn.RemoteAddr())
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "processing connection from: ", conn.RemoteAddr())
+	}
 	inbound := session.InboundFromContext(ctx)
 	// forward to TCP if from UNIX
 	if network == net.Network_UNIX {
@@ -161,7 +163,9 @@ func (d *DokodemoDoor) Process(ctx context.Context, network net.Network, conn st
 			Reason: "",
 		})
 	}
-	errors.LogInfo(ctx, "received request for ", conn.RemoteAddr())
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "received request for ", conn.RemoteAddr())
+	}
 
 	var reader buf.Reader
 	if dest.Network == net.Network_TCP {
@@ -248,7 +252,9 @@ func (w *PacketWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
 					w.mark,
 				)
 				if err != nil {
-					errors.LogInfo(context.Background(), err.Error())
+					if errors.InfoEnabled() {
+						errors.LogInfo(context.Background(), err.Error())
+					}
 					b.Release()
 					continue
 				}
@@ -256,7 +262,9 @@ func (w *PacketWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
 			}
 			_, err = conn.WriteTo(b.Bytes(), w.back)
 			if err != nil {
-				errors.LogInfo(context.Background(), err.Error())
+				if errors.InfoEnabled() {
+					errors.LogInfo(context.Background(), err.Error())
+				}
 				w.conns[*b.UDP] = nil
 				conn.Close()
 			}

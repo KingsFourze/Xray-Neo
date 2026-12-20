@@ -67,7 +67,9 @@ func NewQUICNameServer(url *url.URL, disableCache bool, serveStale bool, serveEx
 		clientIP:        clientIP,
 	}
 
-	errors.LogInfo(context.Background(), "DNS: created Local DNS-over-QUIC client for ", url.String())
+	if errors.InfoEnabled() {
+		errors.LogInfo(context.Background(), "DNS: created Local DNS-over-QUIC client for ", url.String())
+	}
 	return s, nil
 }
 
@@ -90,11 +92,15 @@ func (s *QUICNameServer) getCacheController() *CacheController { return s.cacheC
 
 // sendQuery implements CachedNameServer.
 func (s *QUICNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- error, fqdn string, option dns_feature.IPOption) {
-	errors.LogInfo(ctx, s.Name(), " querying: ", fqdn)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, s.Name(), " querying: ", fqdn)
+	}
 
 	reqs, err := buildReqMsgs(fqdn, option, s.newReqID, genEDNS0Options(s.clientIP, 0))
 	if err != nil {
-		errors.LogErrorInner(ctx, err, "failed to build dns query for ", fqdn)
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(ctx, err, "failed to build dns query for ", fqdn)
+		}
 		if noResponseErrCh != nil {
 			if option.IPv4Enable {
 				noResponseErrCh <- err
@@ -135,7 +141,9 @@ func (s *QUICNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- e
 
 			b, err := dns.PackMessage(r.msg)
 			if err != nil {
-				errors.LogErrorInner(ctx, err, "failed to pack dns query")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to pack dns query")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -145,7 +153,9 @@ func (s *QUICNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- e
 			dnsReqBuf := buf.New()
 			err = binary.Write(dnsReqBuf, binary.BigEndian, uint16(b.Len()))
 			if err != nil {
-				errors.LogErrorInner(ctx, err, "binary write failed")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "binary write failed")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -153,7 +163,9 @@ func (s *QUICNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- e
 			}
 			_, err = dnsReqBuf.Write(b.Bytes())
 			if err != nil {
-				errors.LogErrorInner(ctx, err, "buffer write failed")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "buffer write failed")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -163,7 +175,9 @@ func (s *QUICNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- e
 
 			conn, err := s.openStream(dnsCtx)
 			if err != nil {
-				errors.LogErrorInner(ctx, err, "failed to open quic connection")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to open quic connection")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -172,7 +186,9 @@ func (s *QUICNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- e
 
 			_, err = conn.Write(dnsReqBuf.Bytes())
 			if err != nil {
-				errors.LogErrorInner(ctx, err, "failed to send query")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to send query")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -185,7 +201,9 @@ func (s *QUICNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- e
 			defer respBuf.Release()
 			n, err := respBuf.ReadFullFrom(conn, 2)
 			if err != nil && n == 0 {
-				errors.LogErrorInner(ctx, err, "failed to read response length")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to read response length")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -194,7 +212,9 @@ func (s *QUICNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- e
 			var length uint16
 			err = binary.Read(bytes.NewReader(respBuf.Bytes()), binary.BigEndian, &length)
 			if err != nil {
-				errors.LogErrorInner(ctx, err, "failed to parse response length")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to parse response length")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -203,7 +223,9 @@ func (s *QUICNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- e
 			respBuf.Clear()
 			n, err = respBuf.ReadFullFrom(conn, int32(length))
 			if err != nil && n == 0 {
-				errors.LogErrorInner(ctx, err, "failed to read response length")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to read response length")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -212,7 +234,9 @@ func (s *QUICNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- e
 
 			rec, err := parseResponse(respBuf.Bytes())
 			if err != nil {
-				errors.LogErrorInner(ctx, err, "failed to handle response")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to handle response")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}

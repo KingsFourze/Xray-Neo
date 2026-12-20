@@ -39,7 +39,9 @@ func (r *DomainRegistry) Reload() error {
 		matchers = append(matchers, matcher)
 		return true
 	})
-	errors.LogInfo(context.Background(), "reloading GeoSite data for ", len(matchers), " domain matcher(s)")
+	if errors.InfoEnabled() {
+		errors.LogInfo(context.Background(), "reloading GeoSite data for ", len(matchers), " domain matcher(s)")
+	}
 
 	factory := newDomainMatcherFactory()
 	type reloadEntry struct {
@@ -50,7 +52,9 @@ func (r *DomainRegistry) Reload() error {
 	for i, d := range matchers {
 		m, err := factory.BuildMatcher(d.rules)
 		if err != nil {
-			errors.LogErrorInner(context.Background(), err, "failed to reload GeoSite data for domain matcher ", i)
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(context.Background(), err, "failed to reload GeoSite data for domain matcher ", i)
+			}
 			return err
 		}
 		reloaded[i] = reloadEntry{dynamic: d, matcher: m}
@@ -59,7 +63,9 @@ func (r *DomainRegistry) Reload() error {
 		entry.dynamic.Reload(entry.matcher)
 	}
 	r.factory = factory
-	errors.LogInfo(context.Background(), "reloaded GeoSite data for ", len(matchers), " domain matcher(s)")
+	if errors.InfoEnabled() {
+		errors.LogInfo(context.Background(), "reloaded GeoSite data for ", len(matchers), " domain matcher(s)")
+	}
 	return nil
 }
 
