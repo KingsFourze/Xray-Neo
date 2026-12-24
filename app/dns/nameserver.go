@@ -217,11 +217,24 @@ func (c *Client) QueryIP(ctx context.Context, domain string, option dns.IPOption
 		return nil, 0, dns.ErrEmptyResponse
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, c.timeoutMs)
 	ctx = session.ContextWithInbound(ctx, &session.Inbound{Tag: c.tag})
+	ctx = withClientTimeout(ctx, c.timeoutMs)
 	ips, ttl, err := c.server.QueryIP(ctx, domain, option)
-	cancel()
+	return c.filterIPs(domain, ips, ttl, err)
+}
 
+type clientTimeoutKey struct{}
+
+func withClientTimeout(ctx context.Context, timeout time.Duration) context.Context {
+	return context.WithValue(ctx, clientTimeoutKey{}, timeout)
+}
+
+func clientTimeout(ctx context.Context) time.Duration {
+	timeout, _ := ctx.Value(clientTimeoutKey{}).(time.Duration)
+	return timeout
+}
+
+func (c *Client) filterIPs(domain string, ips []net.IP, ttl uint32, err error) ([]net.IP, uint32, error) {
 	if err != nil {
 		return nil, 0, err
 	}

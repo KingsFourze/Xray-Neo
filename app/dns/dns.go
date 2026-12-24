@@ -345,64 +345,109 @@ func (s *DNS) lookupDnsClients(domain string) []*Client {
 
 	clients := make([]*Client, 0, len(s.clients))
 	clientUsed := make([]bool, len(s.clients))
-	clientNames := make([]string, 0, len(s.clients))
-	domainRules := []string{}
 
-	// Priority domain matching
-	hasMatch := false
-	if s.domainMatcher != nil {
-		matchSlice := s.domainMatcher.Match(key)
-		sort.Slice(matchSlice, func(i, j int) bool {
-			return matchSlice[i] < matchSlice[j]
-		})
-		for _, match := range matchSlice {
-			info := s.matcherInfos[match]
-			client := s.clients[info.clientIdx]
-			domainRule := info.domainRule
-			domainRules = append(domainRules, fmt.Sprintf("%s(DNS idx:%d)", domainRule, info.clientIdx))
-			if clientUsed[info.clientIdx] {
-				continue
-			}
-			clientUsed[info.clientIdx] = true
-			clients = append(clients, client)
-			clientNames = append(clientNames, client.Name())
-			hasMatch = true
-			if client.finalQuery {
-				logDecision(s.ctx, domain, domainRules, clientNames)
-				s.domainDnsClientsCache.Put(key, &DomainDnsClients{clients: clients})
-				return clients
+	if !errors.DebugEnabled() {
+		hasMatch := false
+		if s.domainMatcher != nil {
+			matchSlice := s.domainMatcher.Match(key)
+			sort.Slice(matchSlice, func(i, j int) bool {
+				return matchSlice[i] < matchSlice[j]
+			})
+			for _, match := range matchSlice {
+				info := s.matcherInfos[match]
+				client := s.clients[info.clientIdx]
+				if clientUsed[info.clientIdx] {
+					continue
+				}
+				clientUsed[info.clientIdx] = true
+				clients = append(clients, client)
+				hasMatch = true
+				if client.finalQuery {
+					s.domainDnsClientsCache.Put(key, &DomainDnsClients{clients: clients})
+					return clients
+				}
 			}
 		}
-	}
 
-	if !(s.disableFallback || s.disableFallbackIfMatch && hasMatch) {
-		// Default round-robin query
-		for idx, client := range s.clients {
-			if clientUsed[idx] || client.skipFallback {
-				continue
-			}
-			clientUsed[idx] = true
-			clients = append(clients, client)
-			clientNames = append(clientNames, client.Name())
-			if client.finalQuery {
-				logDecision(s.ctx, domain, domainRules, clientNames)
-				s.domainDnsClientsCache.Put(key, &DomainDnsClients{clients: clients})
-				return clients
+		if !(s.disableFallback || s.disableFallbackIfMatch && hasMatch) {
+			for idx, client := range s.clients {
+				if clientUsed[idx] || client.skipFallback {
+					continue
+				}
+				clientUsed[idx] = true
+				clients = append(clients, client)
+				if client.finalQuery {
+					s.domainDnsClientsCache.Put(key, &DomainDnsClients{clients: clients})
+					return clients
+				}
 			}
 		}
-	}
 
-	logDecision(s.ctx, domain, domainRules, clientNames)
-
-	if len(clients) == 0 {
-		if len(s.clients) > 0 {
-			clients = append(clients, s.clients[0])
-			clientNames = append(clientNames, s.clients[0].Name())
-			if errors.WarningEnabled() {
-				errors.LogWarning(s.ctx, "domain ", domain, " will use the first DNS: ", clientNames)
+		if len(clients) == 0 {
+			if len(s.clients) > 0 {
+				clients = append(clients, s.clients[0])
+				if errors.WarningEnabled() {
+					errors.LogWarning(s.ctx, "domain ", domain, " will use the first DNS: ", []string{s.clients[0].Name()})
+				}
+			} else if errors.ErrorEnabled() {
+				errors.LogError(s.ctx, "no DNS clients available for domain ", domain, " and no default clients configured")
 			}
-		} else {
-			if errors.ErrorEnabled() {
+		}
+	} else {
+		clientNames := make([]string, 0, len(s.clients))
+		domainRules := make([]string, 0)
+
+		hasMatch := false
+		if s.domainMatcher != nil {
+			matchSlice := s.domainMatcher.Match(key)
+			sort.Slice(matchSlice, func(i, j int) bool {
+				return matchSlice[i] < matchSlice[j]
+			})
+			for _, match := range matchSlice {
+				info := s.matcherInfos[match]
+				client := s.clients[info.clientIdx]
+				domainRules = append(domainRules, fmt.Sprintf("%s(DNS idx:%d)", info.domainRule, info.clientIdx))
+				if clientUsed[info.clientIdx] {
+					continue
+				}
+				clientUsed[info.clientIdx] = true
+				clients = append(clients, client)
+				clientNames = append(clientNames, client.Name())
+				hasMatch = true
+				if client.finalQuery {
+					logDecision(s.ctx, domain, domainRules, clientNames)
+					s.domainDnsClientsCache.Put(key, &DomainDnsClients{clients: clients})
+					return clients
+				}
+			}
+		}
+
+		if !(s.disableFallback || s.disableFallbackIfMatch && hasMatch) {
+			for idx, client := range s.clients {
+				if clientUsed[idx] || client.skipFallback {
+					continue
+				}
+				clientUsed[idx] = true
+				clients = append(clients, client)
+				clientNames = append(clientNames, client.Name())
+				if client.finalQuery {
+					logDecision(s.ctx, domain, domainRules, clientNames)
+					s.domainDnsClientsCache.Put(key, &DomainDnsClients{clients: clients})
+					return clients
+				}
+			}
+		}
+
+		logDecision(s.ctx, domain, domainRules, clientNames)
+
+		if len(clients) == 0 {
+			if len(s.clients) > 0 {
+				clients = append(clients, s.clients[0])
+				clientNames = append(clientNames, s.clients[0].Name())
+				if errors.WarningEnabled() {
+					errors.LogWarning(s.ctx, "domain ", domain, " will use the first DNS: ", clientNames)
+				}
+			} else if errors.ErrorEnabled() {
 				errors.LogError(s.ctx, "no DNS clients available for domain ", domain, " and no default clients configured")
 			}
 		}
@@ -414,14 +459,10 @@ func (s *DNS) lookupDnsClients(domain string) []*Client {
 
 func logDecision(ctx context.Context, domain string, domainRules []string, clientNames []string) {
 	if len(domainRules) > 0 {
-		if errors.DebugEnabled() {
-			errors.LogDebug(ctx, "domain ", domain, " matches following rules: ", domainRules)
-		}
+		errors.LogDebug(ctx, "domain ", domain, " matches following rules: ", domainRules)
 	}
 	if len(clientNames) > 0 {
-		if errors.DebugEnabled() {
-			errors.LogDebug(ctx, "domain ", domain, " will use DNS in order: ", clientNames)
-		}
+		errors.LogDebug(ctx, "domain ", domain, " will use DNS in order: ", clientNames)
 	}
 }
 
