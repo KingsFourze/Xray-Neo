@@ -166,38 +166,49 @@ func doFetch(ctx context.Context, s CachedNameserver, fqdn string, option dns.IP
 }
 
 func merge(option dns.IPOption, rec4 *IPRecord, rec6 *IPRecord, errs ...error) ([]net.IP, int32, error) {
-	var allIPs []net.IP
 	var rTTL int32 = dns.DefaultTTL
 
 	mergeReq := option.IPv4Enable && option.IPv6Enable
 
+	var ips4, ips6 []net.IP
+	var ttl4, ttl6 int32
+	var err4, err6 error
 	if option.IPv4Enable {
-		ips, ttl, err := rec4.getIPs() // it's safe
-		if !mergeReq || go_errors.Is(err, errRecordNotFound) {
-			return ips, ttl, err
-		}
-		if ttl < rTTL {
-			rTTL = ttl
-		}
-		if len(ips) > 0 {
-			allIPs = append(allIPs, ips...)
-		} else {
-			errs = append(errs, err)
-		}
+		ips4, ttl4, err4 = rec4.getIPs() // it's safe
+	}
+	if option.IPv6Enable {
+		ips6, ttl6, err6 = rec6.getIPs()
 	}
 
-	if option.IPv6Enable {
-		ips, ttl, err := rec6.getIPs() // it's safe
-		if !mergeReq || go_errors.Is(err, errRecordNotFound) {
-			return ips, ttl, err
+	if option.IPv4Enable && (!mergeReq || go_errors.Is(err4, errRecordNotFound)) {
+		return ips4, ttl4, err4
+	}
+	if option.IPv6Enable && (!mergeReq || go_errors.Is(err6, errRecordNotFound)) {
+		return ips6, ttl6, err6
+	}
+
+	var allIPs []net.IP
+	if mergeReq {
+		allIPs = make([]net.IP, 0, len(ips4)+len(ips6))
+	}
+	if option.IPv4Enable {
+		if ttl4 < rTTL {
+			rTTL = ttl4
 		}
-		if ttl < rTTL {
-			rTTL = ttl
-		}
-		if len(ips) > 0 {
-			allIPs = append(allIPs, ips...)
+		if len(ips4) > 0 {
+			allIPs = append(allIPs, ips4...)
 		} else {
-			errs = append(errs, err)
+			errs = append(errs, err4)
+		}
+	}
+	if option.IPv6Enable {
+		if ttl6 < rTTL {
+			rTTL = ttl6
+		}
+		if len(ips6) > 0 {
+			allIPs = append(allIPs, ips6...)
+		} else {
+			errs = append(errs, err6)
 		}
 	}
 

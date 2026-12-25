@@ -41,6 +41,8 @@ type Client struct {
 	ipOption      *dns.IPOption
 	checkSystem   bool
 	policyID      uint32
+	// isFakeDNS precomputes the per-query FakeDNS name check; server.Name() is immutable.
+	isFakeDNS bool
 }
 
 func nameServerURL(dest net.Destination) (*url.URL, error) {
@@ -194,6 +196,7 @@ func NewClient(
 	client.ipOption = &ipOption
 	client.checkSystem = checkSystem
 	client.policyID = ns.PolicyID
+	client.isFakeDNS = strings.EqualFold(server.Name(), "FakeDNS")
 	return client, nil
 }
 

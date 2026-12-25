@@ -13,7 +13,7 @@ import (
 
 func PackMessage(msg *dnsmessage.Message) (*buf.Buffer, error) {
 	buffer := buf.New()
-	rawBytes := buffer.Extend(buf.Size)
+	rawBytes := buffer.ExtendForRead(buf.Size)
 	packed, err := msg.AppendPack(rawBytes[:0])
 	if err != nil {
 		buffer.Release()

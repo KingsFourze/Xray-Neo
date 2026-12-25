@@ -83,11 +83,10 @@ func (r *TimeoutWrapperReader) ReadMultiBuffer() (MultiBuffer, error) {
 		return mb, err
 	}
 	mb, err := r.Reader.ReadMultiBuffer()
-	r.Lock()
-	r.mb, r.err = mb, err
-	outMB, outErr := r.takeBufferedLocked()
-	r.Unlock()
-	return outMB, outErr
+	if r.Counter != nil {
+		r.Counter.Add(int64(mb.Len()))
+	}
+	return mb, err
 }
 
 func (r *TimeoutWrapperReader) ReadMultiBufferTimeout(duration time.Duration) (MultiBuffer, error) {
@@ -109,11 +108,10 @@ func (r *TimeoutWrapperReader) ReadMultiBufferTimeout(duration time.Duration) (M
 	r.Lock()
 	done := r.done
 	r.Unlock()
-	timeout := make(chan struct{})
-	go func() {
-		time.Sleep(duration)
-		close(timeout)
-	}()
+	// Stop the timer as soon as the read completes so a long timeout does not
+	// leave it pending.
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
 	select {
 	case <-done:
 		r.Lock()
@@ -121,7 +119,7 @@ func (r *TimeoutWrapperReader) ReadMultiBufferTimeout(duration time.Duration) (M
 		mb, err := r.takeBufferedLocked()
 		r.Unlock()
 		return mb, err
-	case <-timeout:
+	case <-timer.C:
 		return nil, ErrReadTimeout
 	}
 }

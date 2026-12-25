@@ -499,7 +499,7 @@ func (s *DNS) serialQuery(ctx context.Context, domain string, option dns.IPOptio
 		if err := ctx.Err(); err != nil {
 			return nil, 0, err
 		}
-		if !option.FakeEnable && strings.EqualFold(client.Name(), "FakeDNS") {
+		if !option.FakeEnable && client.isFakeDNS {
 			if errors.DebugEnabled() {
 				errors.LogDebug(ctx, "skip DNS resolution for domain ", domain, " at server ", client.Name())
 			}
@@ -605,7 +605,7 @@ func asyncQueryAll(domain string, option dns.IPOption, clients []*Client, ctx co
 
 	ch := make(chan queryResult, len(clients))
 	for i, client := range clients {
-		if !option.FakeEnable && strings.EqualFold(client.Name(), "FakeDNS") {
+		if !option.FakeEnable && client.isFakeDNS {
 			if errors.DebugEnabled() {
 				errors.LogDebug(ctx, "skip DNS resolution for domain ", domain, " at server ", client.Name())
 			}
@@ -614,13 +614,7 @@ func asyncQueryAll(domain string, option dns.IPOption, clients []*Client, ctx co
 		}
 
 		go func(i int, c *Client) {
-			qctx := ctx
-			if !c.server.IsDisableCache() {
-				nctx, cancel := context.WithTimeout(ctx, c.timeoutMs*2)
-				qctx = nctx
-				defer cancel()
-			}
-			ips, ttl, err := c.QueryIP(qctx, domain, option)
+			ips, ttl, err := c.QueryIP(ctx, domain, option)
 			ch <- queryResult{ips: ips, ttl: ttl, err: err, index: i}
 		}(i, client)
 	}

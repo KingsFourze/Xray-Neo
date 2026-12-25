@@ -102,9 +102,9 @@ func ipToFixedBytes(ip net.IP) []byte {
 
 // nextIPAddress builds a net.Address from nextIP, always using the pool width.
 func (fkdns *Holder) nextIPAddress() net.Address {
-	out := make([]byte, len(fkdns.nextIP))
-	copy(out, fkdns.nextIP)
-	return net.IPAddress(out)
+	// net.IPAddress copies the bytes into the address value and never
+	// retains the slice, so the cursor can be passed directly.
+	return net.IPAddress(fkdns.nextIP)
 }
 
 func (fkdns *Holder) nextIPInPool() bool {

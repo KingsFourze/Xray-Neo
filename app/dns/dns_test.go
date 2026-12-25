@@ -173,6 +173,94 @@ func TestUDPServerSubnet(t *testing.T) {
 	}
 }
 
+func TestUDPServerParallel(t *testing.T) {
+	port1 := udp.PickPort()
+	port2 := udp.PickPort()
+
+	server1 := dns.Server{
+		Addr:    "127.0.0.1:" + port1.String(),
+		Net:     "udp",
+		Handler: &staticHandler{},
+		UDPSize: 1200,
+	}
+	server2 := dns.Server{
+		Addr:    "127.0.0.1:" + port2.String(),
+		Net:     "udp",
+		Handler: &staticHandler{},
+		UDPSize: 1200,
+	}
+	go server1.ListenAndServe()
+	go server2.ListenAndServe()
+	time.Sleep(time.Second)
+
+	endpoint := func(port net.Port) *net.Endpoint {
+		return &net.Endpoint{
+			Network: net.Network_UDP,
+			Address: &net.IPOrDomain{
+				Address: &net.IPOrDomain_Ip{
+					Ip: []byte{127, 0, 0, 1},
+				},
+			},
+			Port: uint32(port),
+		}
+	}
+
+	config := &core.Config{
+		App: []*serial.TypedMessage{
+			serial.ToTypedMessage(&Config{
+				NameServer: []*NameServer{
+					{Address: endpoint(port1)},
+					{Address: endpoint(port2)},
+				},
+				EnableParallelQuery: true,
+			}),
+			serial.ToTypedMessage(&dispatcher.Config{}),
+			serial.ToTypedMessage(&proxyman.OutboundConfig{}),
+			serial.ToTypedMessage(&policy.Config{}),
+		},
+		Outbound: []*core.OutboundHandlerConfig{
+			{
+				ProxySettings: serial.ToTypedMessage(&freedom.Config{
+					Firewall: []*freedom.FirewallConfig{{Action: freedom.RuleAction_Allow}},
+				}),
+			},
+		},
+	}
+
+	v, err := core.New(config)
+	common.Must(err)
+
+	client := v.DNS
+
+	// Both clients race in parallel mode; ipv6.google.com has both A and
+	// AAAA answers, so the merged result carries both families.
+	ips, _, err := client.LookupIP(context.Background(), "ipv6.google.com", feature_dns.IPOption{
+		IPv4Enable: true,
+		IPv6Enable: true,
+		FakeEnable: false,
+	})
+	if err != nil {
+		t.Fatal("unexpected error: ", err)
+	}
+	if r := cmp.Diff(ips, []net.IP{{8, 8, 8, 7}, {32, 1, 72, 96, 72, 96, 0, 0, 0, 0, 0, 0, 0, 0, 136, 136}}); r != "" {
+		t.Fatal(r)
+	}
+
+	// The repeat lookup is served from the per-server caches, exercising
+	// merge() on the cache-hit path.
+	ips, _, err = client.LookupIP(context.Background(), "ipv6.google.com", feature_dns.IPOption{
+		IPv4Enable: true,
+		IPv6Enable: true,
+		FakeEnable: false,
+	})
+	if err != nil {
+		t.Fatal("unexpected error: ", err)
+	}
+	if r := cmp.Diff(ips, []net.IP{{8, 8, 8, 7}, {32, 1, 72, 96, 72, 96, 0, 0, 0, 0, 0, 0, 0, 0, 136, 136}}); r != "" {
+		t.Fatal(r)
+	}
+}
+
 func TestUDPServer(t *testing.T) {
 	port := udp.PickPort()
 

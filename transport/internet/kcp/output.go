@@ -30,7 +30,7 @@ func (w *SimpleSegmentWriter) Write(seg Segment) error {
 	defer w.Unlock()
 
 	w.buffer.Clear()
-	rawBytes := w.buffer.Extend(seg.ByteSize())
+	rawBytes := w.buffer.ExtendForRead(seg.ByteSize())
 	seg.Serialize(rawBytes)
 	_, err := w.writer.Write(w.buffer.Bytes())
 	return err

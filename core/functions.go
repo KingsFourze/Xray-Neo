@@ -130,7 +130,7 @@ func (c *udpPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 		return 0, io.ErrClosedPipe
 	}
 	buffer := buf.New()
-	raw := buffer.Extend(buf.Size)
+	raw := buffer.ExtendForRead(buf.Size)
 	n := copy(raw, p)
 	buffer.Resize(0, int32(n))
 

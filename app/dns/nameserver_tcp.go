@@ -45,8 +45,9 @@ func NewTCPNameServer(
 		return nil, err
 	}
 
+	destStr := s.destination.String()
 	s.dial = func(ctx context.Context) (net.Conn, error) {
-		link, err := dispatcher.Dispatch(toDnsContext(ctx, s.destination.String()), *s.destination)
+		link, err := dispatcher.Dispatch(toDnsContext(ctx, destStr), *s.destination)
 		if err != nil {
 			return nil, err
 		}

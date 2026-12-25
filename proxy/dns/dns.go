@@ -354,7 +354,7 @@ func (h *Handler) handleIPQuery(ctx context.Context, id uint16, qType dnsmessage
 	}
 
 	b := buf.New()
-	rawBytes := b.Extend(buf.Size)
+	rawBytes := b.ExtendForRead(buf.Size)
 	builder := dnsmessage.NewBuilder(rawBytes[:0], dnsmessage.Header{
 		ID:                 id,
 		RCode:              dnsmessage.RCode(rCode),
@@ -426,7 +426,7 @@ func (h *Handler) rejectNonIPQuery(id uint16, qType dnsmessage.Type, domain stri
 		return errors.New("empty domain name")
 	}
 	b := buf.New()
-	rawBytes := b.Extend(buf.Size)
+	rawBytes := b.ExtendForRead(buf.Size)
 	builder := dnsmessage.NewBuilder(rawBytes[:0], dnsmessage.Header{
 		ID:                 id,
 		RCode:              rCode,

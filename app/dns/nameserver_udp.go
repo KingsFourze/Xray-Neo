@@ -27,6 +27,8 @@ type ClassicNameServer struct {
 	sync.RWMutex
 	cacheController *CacheController
 	address         *net.Destination
+	// addressStr caches address.String() for access logging; address is immutable after construction.
+	addressStr      string
 	requests        map[uint16]*udpDnsRequest
 	udpServer       *routing.UDPDispatcher
 	requestsCleanup *task.Periodic
@@ -49,6 +51,7 @@ func NewClassicNameServer(address net.Destination, dispatcher routing.Dispatcher
 	s := &ClassicNameServer{
 		cacheController: NewCacheController(strings.ToUpper(address.String()), disableCache, serveStale, serveExpiredTTL),
 		address:         &address,
+		addressStr:      address.String(),
 		requests:        make(map[uint16]*udpDnsRequest),
 		clientIP:        clientIP,
 	}
@@ -185,7 +188,7 @@ func (s *ClassicNameServer) HandleResponse(ctx context.Context, packet *udp_prot
 			newReq.msg = &newMsg
 			s.addPendingRequest(&newReq)
 			b, _ := dns.PackMessage(newReq.msg)
-			s.udpServer.Dispatch(toDnsContext(newReq.ctx, s.address.String()), *s.address, b)
+			s.udpServer.Dispatch(toDnsContext(newReq.ctx, s.addressStr), *s.address, b)
 			return
 		}
 	}
@@ -249,7 +252,7 @@ func (s *ClassicNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<
 			}
 			return
 		}
-		s.udpServer.Dispatch(toDnsContext(ctx, s.address.String()), *s.address, b)
+		s.udpServer.Dispatch(toDnsContext(ctx, s.addressStr), *s.address, b)
 	}
 }
 
