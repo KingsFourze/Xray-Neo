@@ -98,8 +98,7 @@ func (c *udpCustomClientConn) ReadFrom(p []byte) (n int, addr net.Addr, err erro
 			continue
 		}
 
-		copy(p, b[c.header.read:n])
-		return n - c.header.read, addr, nil
+		return copy(p, b[c.header.read:n]), addr, nil
 	}
 }
 
@@ -126,6 +125,10 @@ func (c *udpCustomClientConn) WriteTo(p []byte, addr net.Addr) (n int, err error
 		if errors.ErrorEnabled() {
 			errors.LogError(context.Background(), "[mask] drop packet to ", addr, " with size ", len(p), " > header size mismatch")
 		}
+		return 0, nil
+	}
+	if len(evaluated)+len(p) > len(b) {
+		errors.LogError(context.Background(), "[mask] drop packet to ", addr, " with size ", len(p))
 		return 0, nil
 	}
 	c.header.state.set(udpStateKey(addr), ctx.vars)
@@ -226,8 +229,7 @@ func (c *udpCustomServerConn) ReadFrom(p []byte) (n int, addr net.Addr, err erro
 			continue
 		}
 
-		copy(p, b[c.header.read:n])
-		return n - c.header.read, addr, nil
+		return copy(p, b[c.header.read:n]), addr, nil
 	}
 }
 
@@ -254,6 +256,10 @@ func (c *udpCustomServerConn) WriteTo(p []byte, addr net.Addr) (n int, err error
 		if errors.ErrorEnabled() {
 			errors.LogError(context.Background(), "[mask] drop packet to ", addr, " with size ", len(p), " > header size mismatch")
 		}
+		return 0, nil
+	}
+	if len(evaluated)+len(p) > len(b) {
+		errors.LogError(context.Background(), "[mask] drop packet to ", addr, " with size ", len(p))
 		return 0, nil
 	}
 	c.header.state.set(udpStateKey(addr), ctx.vars)
@@ -544,7 +550,7 @@ func (c *udpCustomStandaloneServerConn) ReadFrom(p []byte) (n int, addr net.Addr
 		}
 
 		if copyBack {
-			copy(p, buf[:n])
+			n = copy(p, buf[:n])
 		}
 		return n, addr, nil
 	}
