@@ -41,6 +41,8 @@ type Client struct {
 	ipOption      *dns.IPOption
 	checkSystem   bool
 	policyID      uint32
+	// isFakeDNS precomputes the per-query FakeDNS name check; server.Name() is immutable.
+	isFakeDNS bool
 }
 
 func nameServerURL(dest net.Destination) (*url.URL, error) {
@@ -165,9 +167,13 @@ func NewClient(
 	if len(clientIP) > 0 {
 		switch ns.Address.Address.GetAddress().(type) {
 		case *net.IPOrDomain_Domain:
-			errors.LogInfo(ctx, "DNS: client ", ns.Address.Address.GetDomain(), " uses clientIP ", clientIP.String())
+			if errors.InfoEnabled() {
+				errors.LogInfo(ctx, "DNS: client ", ns.Address.Address.GetDomain(), " uses clientIP ", clientIP.String())
+			}
 		case *net.IPOrDomain_Ip:
-			errors.LogInfo(ctx, "DNS: client ", net.IP(ns.Address.Address.GetIp()), " uses clientIP ", clientIP.String())
+			if errors.InfoEnabled() {
+				errors.LogInfo(ctx, "DNS: client ", net.IP(ns.Address.Address.GetIp()), " uses clientIP ", clientIP.String())
+			}
 		}
 	}
 
@@ -190,6 +196,7 @@ func NewClient(
 	client.ipOption = &ipOption
 	client.checkSystem = checkSystem
 	client.policyID = ns.PolicyID
+	client.isFakeDNS = strings.EqualFold(server.Name(), "FakeDNS")
 	return client, nil
 }
 
@@ -213,11 +220,24 @@ func (c *Client) QueryIP(ctx context.Context, domain string, option dns.IPOption
 		return nil, 0, dns.ErrEmptyResponse
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, c.timeoutMs)
 	ctx = session.ContextWithInbound(ctx, &session.Inbound{Tag: c.tag})
+	ctx = withClientTimeout(ctx, c.timeoutMs)
 	ips, ttl, err := c.server.QueryIP(ctx, domain, option)
-	cancel()
+	return c.filterIPs(domain, ips, ttl, err)
+}
 
+type clientTimeoutKey struct{}
+
+func withClientTimeout(ctx context.Context, timeout time.Duration) context.Context {
+	return context.WithValue(ctx, clientTimeoutKey{}, timeout)
+}
+
+func clientTimeout(ctx context.Context) time.Duration {
+	timeout, _ := ctx.Value(clientTimeoutKey{}).(time.Duration)
+	return timeout
+}
+
+func (c *Client) filterIPs(domain string, ips []net.IP, ttl uint32, err error) ([]net.IP, uint32, error) {
 	if err != nil {
 		return nil, 0, err
 	}
@@ -228,7 +248,9 @@ func (c *Client) QueryIP(ctx context.Context, domain string, option dns.IPOption
 
 	if c.expectedIPs != nil && !c.actPrior {
 		ips, _ = c.expectedIPs.FilterIPs(ips)
-		errors.LogDebug(context.Background(), "domain ", domain, " expectedIPs ", ips, " matched at server ", c.Name())
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "domain ", domain, " expectedIPs ", ips, " matched at server ", c.Name())
+		}
 		if len(ips) == 0 {
 			return nil, 0, dns.ErrEmptyResponse
 		}
@@ -236,7 +258,9 @@ func (c *Client) QueryIP(ctx context.Context, domain string, option dns.IPOption
 
 	if c.unexpectedIPs != nil && !c.actUnprior {
 		_, ips = c.unexpectedIPs.FilterIPs(ips)
-		errors.LogDebug(context.Background(), "domain ", domain, " unexpectedIPs ", ips, " matched at server ", c.Name())
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "domain ", domain, " unexpectedIPs ", ips, " matched at server ", c.Name())
+		}
 		if len(ips) == 0 {
 			return nil, 0, dns.ErrEmptyResponse
 		}
@@ -246,7 +270,9 @@ func (c *Client) QueryIP(ctx context.Context, domain string, option dns.IPOption
 		ipsNew, _ := c.expectedIPs.FilterIPs(ips)
 		if len(ipsNew) > 0 {
 			ips = ipsNew
-			errors.LogDebug(context.Background(), "domain ", domain, " priorIPs ", ips, " matched at server ", c.Name())
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "domain ", domain, " priorIPs ", ips, " matched at server ", c.Name())
+			}
 		}
 	}
 
@@ -254,7 +280,9 @@ func (c *Client) QueryIP(ctx context.Context, domain string, option dns.IPOption
 		_, ipsNew := c.unexpectedIPs.FilterIPs(ips)
 		if len(ipsNew) > 0 {
 			ips = ipsNew
-			errors.LogDebug(context.Background(), "domain ", domain, " unpriorIPs ", ips, " matched at server ", c.Name())
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "domain ", domain, " unpriorIPs ", ips, " matched at server ", c.Name())
+			}
 		}
 	}
 

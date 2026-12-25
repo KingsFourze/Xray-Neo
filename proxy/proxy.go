@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"runtime"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/pires/go-proxyproto"
@@ -21,12 +22,13 @@ import (
 	"github.com/xtls/xray-core/common/buf"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/pipe"
+	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/signal"
 	"github.com/xtls/xray-core/proxy/vless/encryption"
 	"github.com/xtls/xray-core/transport/internet"
-	"github.com/xtls/xray-core/transport/internet/finalmask"
 	"github.com/xtls/xray-core/transport/internet/reality"
 	"github.com/xtls/xray-core/transport/internet/stat"
 	"github.com/xtls/xray-core/transport/internet/tls"
@@ -56,6 +58,24 @@ const (
 	CommandPaddingDirect   byte = 0x02
 )
 
+var useSplice atomic.Bool
+
+func reloadSpliceSettings() error {
+	const defaultFlagValue = "NOT_DEFINED_AT_ALL"
+	value := platform.NewEnvFlag(platform.UseFreedomSplice).GetValue(func() string { return defaultFlagValue })
+	enabled := false
+	switch value {
+	case defaultFlagValue, "auto", "enable":
+		enabled = true
+	}
+	useSplice.Store(enabled)
+	return nil
+}
+
+func init() {
+	platform.RegisterEnvReload(reloadSpliceSettings)
+}
+
 // An Inbound processes inbound connections.
 type Inbound interface {
 	// Network returns a list of networks that this inbound supports. Connections with not-supported networks will not be passed into Process().
@@ -67,8 +87,8 @@ type Inbound interface {
 
 // An Outbound process outbound connections.
 type Outbound interface {
-	// Process processes the given connection. The given dialer may be used to dial a system outbound connection.
-	Process(context.Context, *buf.Link, internet.Dialer) error
+	// Process processes the given connection.
+	Process(context.Context, *buf.Link) error
 }
 
 // UserManager is the interface for Inbounds and Outbounds that can manage their users.
@@ -87,10 +107,6 @@ type UserManager interface {
 
 	// Get users count.
 	GetUsersCount(context.Context) int64
-}
-
-type GetOutbound interface {
-	GetOutbound() Outbound
 }
 
 // TrafficState is used to track uplink and downlink of one connection
@@ -194,6 +210,17 @@ func NewVisionReader(reader buf.Reader, trafficState *TrafficState, isUplink boo
 	}
 }
 
+func (w *VisionReader) UnwrapReader() buf.Reader {
+	return w.Reader
+}
+
+func (w *VisionReader) HeldBytes() int32 {
+	if held, ok := w.Reader.(buf.HeldBuffer); ok {
+		return held.HeldBytes()
+	}
+	return 0
+}
+
 func (w *VisionReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
 	buffer, err := w.Reader.ReadMultiBuffer()
 	if buffer.IsEmpty() {
@@ -243,7 +270,9 @@ func (w *VisionReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
 			*withinPaddingBuffers = false
 			*switchToDirectCopy = true
 		} else {
-			errors.LogDebug(w.ctx, "XtlsRead unknown command ", *currentCommand, buffer.Len())
+			if errors.DebugEnabled() {
+				errors.LogDebug(w.ctx, "XtlsRead unknown command ", *currentCommand, buffer.Len())
+			}
 		}
 	}
 	if w.trafficState.NumberOfPacketToFilter > 0 {
@@ -267,9 +296,9 @@ func (w *VisionReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
 		w.rawInput = nil
 
 		if inbound := session.InboundFromContext(w.ctx); inbound != nil && inbound.Conn != nil {
-			// if w.isUplink && inbound.CanSpliceCopy == 2 { // TODO: enable uplink splice
-			// 	inbound.CanSpliceCopy = 1
-			// }
+			if w.isUplink && inbound.CanSpliceCopy == 2 {
+				inbound.CanSpliceCopy = 1
+			}
 			if !w.isUplink && w.ob != nil && w.ob.CanSpliceCopy == 2 { // ob need to be passed in due to context can have more than one ob
 				w.ob.CanSpliceCopy = 1
 			}
@@ -295,6 +324,9 @@ type VisionWriter struct {
 	// internal
 	writeOnceUserUUID  []byte
 	directWriteCounter stats.Counter
+	// bytes of the current inner TLS record that earlier writes have not covered, -1 if unknown
+	recordRemaining int32
+	recordType      byte
 
 	testseed []uint32
 }
@@ -321,6 +353,9 @@ func (w *VisionWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
 	var isPadding *bool
 	var switchToDirectCopy *bool
 	var spliceReadyInbound *session.Inbound
+	var spliceReadyOutbound *session.Outbound
+	var rest buf.MultiBuffer
+
 	if w.isUplink {
 		isPadding = &w.trafficState.Outbound.IsPadding
 		switchToDirectCopy = &w.trafficState.Outbound.UplinkWriterDirectCopy
@@ -334,9 +369,9 @@ func (w *VisionWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
 			if !w.isUplink && inbound.CanSpliceCopy == 2 {
 				spliceReadyInbound = inbound
 			}
-			// if w.isUplink && w.ob != nil && w.ob.CanSpliceCopy == 2 { // TODO: enable uplink splice
-			// 	w.ob.CanSpliceCopy = 1
-			// }
+			if w.isUplink && w.ob != nil && w.ob.CanSpliceCopy == 2 {
+				spliceReadyOutbound = w.ob
+			}
 		}
 		SuppressOuterCloseNotify(w.conn)
 		rawConn, _, writerCounter := UnwrapRawConn(w.conn)
@@ -356,11 +391,25 @@ func (w *VisionWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
 		if len(mb) == 1 && mb[0] == nil {
 			mb[0] = XtlsPadding(nil, CommandPaddingContinue, &w.writeOnceUserUUID, true, w.ctx, w.testseed) // we do a long padding to hide vless header
 		} else {
-			isComplete := IsCompleteRecord(mb)
+			// Records can span writes, so end the padding on the last record boundary
+			// in this write and send the rest after the switch (rest)
+			var end int32
+			end, w.recordRemaining, w.recordType = tlsRecordEnd(mb, max(w.recordRemaining, 0), w.recordType)
+			isComplete := w.trafficState.IsTLS && end > 0
+			if isComplete && end < mb.Len() {
+				var head buf.MultiBuffer
+				rest, head = buf.SplitSize(mb, end)
+				if n := head.Len(); n < end {
+					var tail buf.MultiBuffer
+					rest, tail = buf.SplitSize(rest, end-n)
+					head = append(head, tail...)
+				}
+				mb = head
+			}
 			mb = ReshapeMultiBuffer(w.ctx, mb)
 			longPadding := w.trafficState.IsTLS
 			for i, b := range mb {
-				if w.trafficState.IsTLS && b.Len() >= 6 && bytes.Equal(TlsApplicationDataStart, b.BytesTo(3)) && isComplete {
+				if isComplete {
 					if w.trafficState.EnableXtls {
 						*switchToDirectCopy = true
 					}
@@ -392,68 +441,55 @@ func (w *VisionWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
 		}
 	}
 	if err := w.Writer.WriteMultiBuffer(mb); err != nil {
+		buf.ReleaseMulti(rest)
 		return err
+	}
+	if !rest.IsEmpty() {
+		return w.WriteMultiBuffer(rest) // after the switch, unpadded
 	}
 	if spliceReadyInbound != nil && spliceReadyInbound.CanSpliceCopy == 2 {
 		// Enable splice only after this write has completed to avoid racing
 		// concurrent direct writes to the same TCP connection.
 		spliceReadyInbound.CanSpliceCopy = 1
 	}
+	if spliceReadyOutbound != nil && spliceReadyOutbound.CanSpliceCopy == 2 {
+		spliceReadyOutbound.CanSpliceCopy = 1
+	}
 	return nil
 }
 
-// IsCompleteRecord Is complete tls data record
-func IsCompleteRecord(buffer buf.MultiBuffer) bool {
-	b := make([]byte, buffer.Len())
-	if buffer.Copy(b) != int(buffer.Len()) {
-		panic("impossible bytes allocation")
+// tlsRecordEnd walks mb as TLS records. The first skip bytes finish a record of
+// type typ from an earlier write. It returns the end of the last complete
+// application data record (0 if there is none, or if mb holds a handshake
+// record), how many bytes of the last record are still to come (-1 if mb is not
+// TLS records or ends inside a record header) and the type of that record.
+func tlsRecordEnd(mb buf.MultiBuffer, skip int32, typ byte) (end int32, remaining int32, lastType byte) {
+	b := make([]byte, mb.Len())
+	mb.Copy(b)
+	i := int(skip)
+	handshake := skip > 0 && typ == 0x16
+	if skip > 0 && typ == 0x17 && i <= len(b) {
+		end = skip
 	}
-	var headerLen int = 5
-	var recordLen int
-
-	totalLen := len(b)
-	i := 0
-	for i < totalLen {
-		// record header: 0x17 0x3 0x3 + 2 bytes length
-		if headerLen > 0 {
-			data := b[i]
-			i++
-			switch headerLen {
-			case 5:
-				if data != 0x17 {
-					return false
-				}
-			case 4:
-				if data != 0x03 {
-					return false
-				}
-			case 3:
-				if data != 0x03 {
-					return false
-				}
-			case 2:
-				recordLen = int(data) << 8
-			case 1:
-				recordLen = recordLen | int(data)
-			}
-			headerLen--
-		} else if recordLen > 0 {
-			remaining := totalLen - i
-			if remaining < recordLen {
-				return false
-			} else {
-				i += recordLen
-				recordLen = 0
-				headerLen = 5
-			}
-		} else {
-			return false
+	for i+5 <= len(b) {
+		typ = b[i]
+		if typ < 0x14 || typ > 0x17 || b[i+1] != 0x03 {
+			return 0, -1, 0
 		}
+		handshake = handshake || typ == 0x16
+		next := i + 5 + (int(b[i+3])<<8 | int(b[i+4]))
+		if typ == 0x17 && next <= len(b) {
+			end = int32(next)
+		}
+		i = next
 	}
-	if headerLen == 5 && recordLen == 0 {
-		return true
+	if handshake {
+		end = 0
 	}
-	return false
+	if i < len(b) {
+		return end, -1, 0
+	}
+	return end, int32(i - len(b)), typ
 }
 
 // ReshapeMultiBuffer prepare multi buffer for padding structure (max 21 bytes)
@@ -487,7 +523,9 @@ func ReshapeMultiBuffer(ctx context.Context, buffer buf.MultiBuffer) buf.MultiBu
 		buffer[i] = nil
 	}
 	buffer = buffer[:0]
-	errors.LogDebug(ctx, "ReshapeMultiBuffer ", toPrint)
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "ReshapeMultiBuffer ", toPrint)
+	}
 	return mb2
 }
 
@@ -501,13 +539,17 @@ func XtlsPadding(b *buf.Buffer, command byte, userUUID *[]byte, longPadding bool
 	if contentLen < int32(testseed[0]) && longPadding {
 		l, err := rand.Int(rand.Reader, big.NewInt(int64(testseed[1])))
 		if err != nil {
-			errors.LogDebugInner(ctx, err, "failed to generate padding")
+			if errors.DebugEnabled() {
+				errors.LogDebugInner(ctx, err, "failed to generate padding")
+			}
 		}
 		paddingLen = int32(l.Int64()) + int32(testseed[2]) - contentLen
 	} else {
 		l, err := rand.Int(rand.Reader, big.NewInt(int64(testseed[3])))
 		if err != nil {
-			errors.LogDebugInner(ctx, err, "failed to generate padding")
+			if errors.DebugEnabled() {
+				errors.LogDebugInner(ctx, err, "failed to generate padding")
+			}
 		}
 		paddingLen = int32(l.Int64())
 	}
@@ -526,7 +568,9 @@ func XtlsPadding(b *buf.Buffer, command byte, userUUID *[]byte, longPadding bool
 		b = nil
 	}
 	newbuffer.Extend(paddingLen)
-	errors.LogDebug(ctx, "XtlsPadding ", contentLen, " ", paddingLen, " ", command)
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "XtlsPadding ", contentLen, " ", paddingLen, " ", command)
+	}
 	return newbuffer
 }
 
@@ -573,7 +617,9 @@ func XtlsUnpadding(b *buf.Buffer, s *TrafficState, isUplink bool, ctx context.Co
 				*remainingPadding = int32(data) << 8
 			case 1:
 				*remainingPadding = *remainingPadding | int32(data)
-				errors.LogDebug(ctx, "Xtls Unpadding new block, content ", *remainingContent, " padding ", *remainingPadding, " command ", *currentCommand)
+				if errors.DebugEnabled() {
+					errors.LogDebug(ctx, "Xtls Unpadding new block, content ", *remainingContent, " padding ", *remainingPadding, " command ", *currentCommand)
+				}
 			}
 			*remainingCommand--
 		} else if *remainingContent > 0 {
@@ -632,11 +678,15 @@ func XtlsFilterTls(buffer buf.MultiBuffer, trafficState *TrafficState, ctx conte
 					cipherSuite := b.BytesRange(43+sessionIdLen+1, 43+sessionIdLen+3)
 					trafficState.Cipher = uint16(cipherSuite[0])<<8 | uint16(cipherSuite[1])
 				} else {
-					errors.LogDebug(ctx, "XtlsFilterTls short server hello, tls 1.2 or older? ", b.Len(), " ", trafficState.RemainingServerHello)
+					if errors.DebugEnabled() {
+						errors.LogDebug(ctx, "XtlsFilterTls short server hello, tls 1.2 or older? ", b.Len(), " ", trafficState.RemainingServerHello)
+					}
 				}
 			} else if bytes.Equal(TlsClientHandShakeStart, startsBytes[:2]) && startsBytes[5] == TlsHandshakeTypeClientHello {
 				trafficState.IsTLS = true
-				errors.LogDebug(ctx, "XtlsFilterTls found tls client hello! ", buffer.Len())
+				if errors.DebugEnabled() {
+					errors.LogDebug(ctx, "XtlsFilterTls found tls client hello! ", buffer.Len())
+				}
 			}
 		}
 		if trafficState.RemainingServerHello > 0 {
@@ -652,18 +702,26 @@ func XtlsFilterTls(buffer buf.MultiBuffer, trafficState *TrafficState, ctx conte
 				} else if v != "TLS_AES_128_CCM_8_SHA256" {
 					trafficState.EnableXtls = true
 				}
-				errors.LogDebug(ctx, "XtlsFilterTls found tls 1.3! ", b.Len(), " ", v)
+				if errors.DebugEnabled() {
+					errors.LogDebug(ctx, "XtlsFilterTls found tls 1.3! ", b.Len(), " ", v)
+				}
 				trafficState.NumberOfPacketToFilter = 0
 				return
 			} else if trafficState.RemainingServerHello <= 0 {
-				errors.LogDebug(ctx, "XtlsFilterTls found tls 1.2! ", b.Len())
+				if errors.DebugEnabled() {
+					errors.LogDebug(ctx, "XtlsFilterTls found tls 1.2! ", b.Len())
+				}
 				trafficState.NumberOfPacketToFilter = 0
 				return
 			}
-			errors.LogDebug(ctx, "XtlsFilterTls inconclusive server hello ", b.Len(), " ", trafficState.RemainingServerHello)
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "XtlsFilterTls inconclusive server hello ", b.Len(), " ", trafficState.RemainingServerHello)
+			}
 		}
 		if trafficState.NumberOfPacketToFilter <= 0 {
-			errors.LogDebug(ctx, "XtlsFilterTls stop filtering", buffer.Len())
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "XtlsFilterTls stop filtering", buffer.Len())
+			}
 		}
 	}
 }
@@ -711,7 +769,7 @@ func UnwrapRawConn(conn net.Conn) (net.Conn, stats.Counter, stats.Counter) {
 			}
 		}
 
-		conn = finalmask.UnwrapTcpMask(conn)
+		conn = internet.UnwrapTcpMask(conn)
 
 		if pc, ok := conn.(*proxyproto.Conn); ok {
 			conn = pc.Raw()
@@ -723,6 +781,9 @@ func UnwrapRawConn(conn net.Conn) (net.Conn, stats.Counter, stats.Counter) {
 	}
 	return conn, readCounter, writerCounter
 }
+
+// see https://github.com/golang/go/blob/8af21751f066eced273ca3ce49506b366847c623/src/internal/poll/splice_linux.go#L25
+const maxSpliceSize = 1 << 20
 
 // CopyRawConnIfExist use the most efficient copy method.
 // - If caller don't want to turn on splice, do not pass in both reader conn and writer conn
@@ -762,27 +823,35 @@ func CopyRawConnIfExist(ctx context.Context, readerConn net.Conn, writerConn net
 			}
 		}
 		if splice {
-			errors.LogDebug(ctx, "CopyRawConn splice")
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "CopyRawConn splice")
+			}
 			statWriter, _ := writer.(*buf.SizeStatWriter)
 			//runtime.Gosched() // necessary
 			timer.SetTimeout(24 * time.Hour) // prevent leak, just in case
 			if inTimer != nil {
 				inTimer.SetTimeout(24 * time.Hour)
 			}
-			w, err := tc.ReadFrom(readerConn)
-			if readCounter != nil {
-				readCounter.Add(w) // outbound stats
+			// splice in chunks so stats move during the transfer, not only when it ends.
+			// net.TCPConn.ReadFrom still splices through an *io.LimitedReader.
+			for {
+				w, err := tc.ReadFrom(&io.LimitedReader{R: readerConn, N: maxSpliceSize})
+				if readCounter != nil {
+					readCounter.Add(w) // outbound stats
+				}
+				if writeCounter != nil {
+					writeCounter.Add(w) // inbound stats
+				}
+				if statWriter != nil {
+					statWriter.Counter.Add(w) // user stats
+				}
+				if err != nil && errors.Cause(err) != io.EOF {
+					return err
+				}
+				if err != nil || w < maxSpliceSize {
+					return nil
+				}
 			}
-			if writeCounter != nil {
-				writeCounter.Add(w) // inbound stats
-			}
-			if statWriter != nil {
-				statWriter.Counter.Add(w) // user stats
-			}
-			if err != nil && errors.Cause(err) != io.EOF {
-				return err
-			}
-			return nil
 		}
 		buffer, err := reader.ReadMultiBuffer()
 		if !buffer.IsEmpty() {
@@ -803,8 +872,137 @@ func CopyRawConnIfExist(ctx context.Context, readerConn net.Conn, writerConn net
 	}
 }
 
+func uplinkReaderState(reader buf.Reader) (safe bool, held bool) {
+	for reader != nil {
+		if _, ok := reader.(*pipe.Reader); ok {
+			return false, false
+		}
+		if heldReader, ok := reader.(buf.HeldBuffer); ok && heldReader.HeldBytes() > 0 {
+			held = true
+		}
+		if _, ok := reader.(*buf.SingleReader); ok || buf.IsDirectConnReader(reader) {
+			return !held, held
+		}
+		unwrapper, ok := reader.(buf.UnwrapReader)
+		if !ok {
+			return false, held
+		}
+		reader = unwrapper.UnwrapReader()
+	}
+	return false, held
+}
+
+func spliceReady(ctx context.Context) bool {
+	inbound := session.InboundFromContext(ctx)
+	if inbound == nil || inbound.CanSpliceCopy != 1 {
+		return false
+	}
+	outbounds := session.OutboundsFromContext(ctx)
+	if len(outbounds) == 0 {
+		return false
+	}
+	for _, ob := range outbounds {
+		if ob.CanSpliceCopy != 1 {
+			return false
+		}
+	}
+	return true
+}
+
+func uplinkUserCounter(reader buf.Reader) stats.Counter {
+	for reader != nil {
+		if timeoutReader, ok := reader.(*buf.TimeoutWrapperReader); ok {
+			return timeoutReader.Counter
+		}
+		unwrapper, ok := reader.(buf.UnwrapReader)
+		if !ok {
+			return nil
+		}
+		reader = unwrapper.UnwrapReader()
+	}
+	return nil
+}
+
+// CopyUplinkRawConnIfExist copies client uplink to the outbound connection.
+// It drains bytes already held by reader before splicing readerConn into writerConn.
+func CopyUplinkRawConnIfExist(ctx context.Context, reader buf.Reader, readerConn net.Conn, writerConn net.Conn, writer buf.Writer, timer *signal.ActivityTimer, inTimer *signal.ActivityTimer) error {
+	readerConn, readCounter, _ := UnwrapRawConn(readerConn)
+	writerConn, _, writeCounter := UnwrapRawConn(writerConn)
+	if !useSplice.Load() || runtime.GOOS != "linux" && runtime.GOOS != "android" {
+		return buf.Copy(reader, writer, buf.UpdateActivity(timer))
+	}
+	tc, ok := writerConn.(*net.TCPConn)
+	if !ok || readerConn == nil || writerConn == nil {
+		return buf.Copy(reader, writer, buf.UpdateActivity(timer))
+	}
+	inbound := session.InboundFromContext(ctx)
+	if inbound == nil || inbound.CanSpliceCopy == 3 {
+		return buf.Copy(reader, writer, buf.UpdateActivity(timer))
+	}
+	outbounds := session.OutboundsFromContext(ctx)
+	if len(outbounds) == 0 {
+		return buf.Copy(reader, writer, buf.UpdateActivity(timer))
+	}
+	for _, ob := range outbounds {
+		if ob.CanSpliceCopy == 3 {
+			return buf.Copy(reader, writer, buf.UpdateActivity(timer))
+		}
+	}
+
+	userCounter := uplinkUserCounter(reader)
+	for {
+		safe, held := uplinkReaderState(reader)
+		if safe && !held && spliceReady(ctx) {
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "CopyUplinkRawConn splice")
+			}
+			timer.SetTimeout(24 * time.Hour)
+			if inTimer != nil {
+				inTimer.SetTimeout(24 * time.Hour)
+			}
+			for {
+				w, err := tc.ReadFrom(&io.LimitedReader{R: readerConn, N: maxSpliceSize})
+				if readCounter != nil {
+					readCounter.Add(w)
+				}
+				if writeCounter != nil {
+					writeCounter.Add(w)
+				}
+				if userCounter != nil {
+					userCounter.Add(w)
+				}
+				if err != nil && errors.Cause(err) != io.EOF {
+					return err
+				}
+				if err != nil || w < maxSpliceSize {
+					return nil
+				}
+				timer.Update()
+				if inTimer != nil {
+					inTimer.Update()
+				}
+			}
+		}
+		buffer, err := reader.ReadMultiBuffer()
+		if !buffer.IsEmpty() {
+			timer.Update()
+			if werr := writer.WriteMultiBuffer(buffer); werr != nil {
+				return werr
+			}
+		}
+		if err != nil {
+			if errors.Cause(err) == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
 func readV(ctx context.Context, reader buf.Reader, writer buf.Writer, timer signal.ActivityUpdater, readCounter stats.Counter) error {
-	errors.LogDebug(ctx, "CopyRawConn (maybe) readv")
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "CopyRawConn (maybe) readv")
+	}
 	if err := buf.Copy(reader, writer, buf.UpdateActivity(timer), buf.AddToStatCounter(readCounter)); err != nil {
 		return errors.New("failed to process response").Base(err)
 	}
@@ -813,7 +1011,7 @@ func readV(ctx context.Context, reader buf.Reader, writer buf.Writer, timer sign
 
 func IsRAWTransportWithoutSecurity(conn stat.Connection) bool {
 	iConn := stat.TryUnwrapStatsConn(conn)
-	iConn = finalmask.UnwrapTcpMask(iConn)
+	iConn = internet.UnwrapTcpMask(iConn)
 	_, ok1 := iConn.(*proxyproto.Conn)
 	_, ok2 := iConn.(*net.TCPConn)
 	_, ok3 := iConn.(*internet.UnixConnWrapper)

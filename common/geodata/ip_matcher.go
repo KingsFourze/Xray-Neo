@@ -817,10 +817,14 @@ func (f *IPSetFactory) GetOrCreateFromGeoIPRules(rules []*GeoIPRule) (*IPSet, er
 	defer f.Unlock()
 
 	if ipset, ok := f.shared.Load(key); ok {
-		errors.LogDebug(context.Background(), "geodata geoip matcher cache HIT ", key)
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "geodata geoip matcher cache HIT ", key)
+		}
 		return ipset, nil
 	}
-	errors.LogDebug(context.Background(), "geodata geoip matcher cache MISS ", key)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "geodata geoip matcher cache MISS ", key)
+	}
 
 	ipset, err := f.createFrom(func(add func(*CIDR)) error {
 		for _, r := range rules {
@@ -885,13 +889,17 @@ func (f *IPSetFactory) createFrom(yield func(func(*CIDR)) error) (*IPSet, error)
 
 		addr, ok := netip.AddrFromSlice(ipBytes)
 		if !ok {
-			errors.LogError(context.Background(), "ignore invalid IP byte slice: ", ipBytes)
+			if errors.ErrorEnabled() {
+				errors.LogError(context.Background(), "ignore invalid IP byte slice: ", ipBytes)
+			}
 			return
 		}
 
 		prefix := netip.PrefixFrom(addr, prefixLen)
 		if !prefix.IsValid() {
-			errors.LogError(context.Background(), "ignore created invalid prefix from addr ", addr, " and length ", prefixLen)
+			if errors.ErrorEnabled() {
+				errors.LogError(context.Background(), "ignore created invalid prefix from addr ", addr, " and length ", prefixLen)
+			}
 			return
 		}
 

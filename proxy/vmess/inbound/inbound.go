@@ -18,7 +18,7 @@ import (
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/uuid"
-	"github.com/xtls/xray-core/proxy"
+	"github.com/xtls/xray-core/core/runtime"
 	"github.com/xtls/xray-core/proxy/vless/multiplex"
 	"github.com/xtls/xray-core/proxy/vmess"
 	"github.com/xtls/xray-core/proxy/vmess/encoding"
@@ -109,10 +109,10 @@ type Handler struct {
 
 // New creates a new VMess inbound handler.
 func New(ctx context.Context, config *Config) (*Handler, error) {
-	deps := proxy.DependenciesFromContext(ctx)
+	instance := runtime.MustFromContext(ctx)
 	handler := &Handler{
-		policyManager:  deps.Policy,
-		clients:        vmess.NewTimedUserValidator(),
+		policyManager:  instance.Policy,
+		clients:        vmess.NewTimedUserValidator(ctx),
 		usersByEmail:   newUserByEmail(config.GetDefaultValue()),
 		sessionHistory: encoding.NewSessionHistory(),
 	}
@@ -200,7 +200,7 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 	request, err := svrSession.DecodeRequestHeader(reader, isDrain)
 	if err != nil {
 		if errors.Cause(err) != io.EOF {
-			log.Record(&log.AccessMessage{
+			log.RecordAccess(&log.AccessMessage{
 				From:   connection.RemoteAddr(),
 				To:     "",
 				Status: log.AccessRejected,
@@ -211,7 +211,7 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 		return err
 	}
 
-	if request.Command != protocol.RequestCommandMux {
+	if request.Command != protocol.RequestCommandMux && log.AccessEnabled() {
 		ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
 			From:   connection.RemoteAddr(),
 			To:     request.Destination(),
@@ -221,10 +221,14 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
 		})
 	}
 
-	errors.LogInfo(ctx, "received request for ", request.Destination())
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "received request for ", request.Destination())
+	}
 
 	if err := connection.SetReadDeadline(time.Time{}); err != nil {
-		errors.LogInfoInner(ctx, err, "unable to set back read deadline")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "unable to set back read deadline")
+		}
 	}
 
 	inbound := session.InboundFromContext(ctx)

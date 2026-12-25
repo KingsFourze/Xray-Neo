@@ -274,7 +274,9 @@ func (w *ServerWorker) bindXUDP(ctx context.Context, meta *FrameMetadata, reader
 				x.access.Unlock()
 				XUDPManager.Unlock()
 				buf.ReleaseMulti(data)
-				errors.LogWarningInner(ctx, errors.New("conflict"), "XUDP hit ", meta.GlobalID)
+				if errors.WarningEnabled() {
+					errors.LogWarningInner(ctx, errors.New("conflict"), "XUDP hit ", meta.GlobalID)
+				}
 				return nil
 			}
 			previous.closeLocked(x, true, true)

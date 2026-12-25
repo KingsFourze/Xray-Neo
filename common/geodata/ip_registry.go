@@ -40,7 +40,9 @@ func (r *IPRegistry) Reload() error {
 		matchers = append(matchers, matcher)
 		return true
 	})
-	errors.LogInfo(context.Background(), "reloading GeoIP data for ", len(matchers), " IP matcher(s)")
+	if errors.InfoEnabled() {
+		errors.LogInfo(context.Background(), "reloading GeoIP data for ", len(matchers), " IP matcher(s)")
+	}
 
 	factory := newIPSetFactory()
 	type reloadEntry struct {
@@ -51,7 +53,9 @@ func (r *IPRegistry) Reload() error {
 	for i, d := range matchers {
 		m, err := buildOptimizedIPMatcher(factory, d.rules)
 		if err != nil {
-			errors.LogErrorInner(context.Background(), err, "failed to reload GeoIP data for IP matcher ", i)
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(context.Background(), err, "failed to reload GeoIP data for IP matcher ", i)
+			}
 			return err
 		}
 		reloaded[i] = reloadEntry{dynamic: d, matcher: m}
@@ -60,7 +64,9 @@ func (r *IPRegistry) Reload() error {
 		entry.dynamic.Reload(entry.matcher)
 	}
 	r.factory = factory
-	errors.LogInfo(context.Background(), "reloaded GeoIP data for ", len(matchers), " IP matcher(s)")
+	if errors.InfoEnabled() {
+		errors.LogInfo(context.Background(), "reloaded GeoIP data for ", len(matchers), " IP matcher(s)")
+	}
 	return nil
 }
 

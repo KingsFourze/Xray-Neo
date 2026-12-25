@@ -47,7 +47,9 @@ func New(ctx context.Context, config *Config) (*Instance, error) {
 		return nil, err
 	}
 
-	errors.LogDebug(ctx, "Logger started")
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "Logger started")
+	}
 	return g, nil
 }
 
@@ -140,9 +142,25 @@ func (g *Instance) Severity() log.Severity {
 	return g.config.ErrorLogLevel
 }
 
+// AccessEnabled implements access-log short circuiting for hot paths.
+func (g *Instance) AccessEnabled() bool {
+	g.RLock()
+	defer g.RUnlock()
+	return g.active && g.accessLogger != nil
+}
+
+// DNSEnabled implements DNS-log short circuiting for hot paths.
+func (g *Instance) DNSEnabled() bool {
+	g.RLock()
+	defer g.RUnlock()
+	return g.active && g.dns && g.accessLogger != nil
+}
+
 // Close implements common.Closable.Close().
 func (g *Instance) Close() error {
-	errors.LogDebug(context.Background(), "Logger closing")
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "Logger closing")
+	}
 
 	g.Lock()
 	defer g.Unlock()

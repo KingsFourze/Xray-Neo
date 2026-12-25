@@ -242,7 +242,9 @@ func (t *DarwinTun) monitorRouteChanges() {
 	for {
 		if _, err := t.routeMonitor.Read(buffer); err != nil {
 			if !errors.Is(err, os.ErrClosed) {
-				xerrors.LogInfoInner(context.Background(), err, "[tun] failed to monitor route changes")
+				if xerrors.InfoEnabled() {
+					xerrors.LogInfoInner(context.Background(), err, "[tun] failed to monitor route changes")
+				}
 			}
 			return
 		}

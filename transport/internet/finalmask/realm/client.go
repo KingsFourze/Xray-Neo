@@ -12,13 +12,14 @@ import (
 
 	"github.com/pion/stun/v3"
 	"github.com/xtls/xray-core/common"
+	xctx "github.com/xtls/xray-core/common/ctx"
 	"github.com/xtls/xray-core/common/errors"
 )
 
 type realmConnClient struct {
-	wg     sync.WaitGroup
-	ctx    context.Context
-	cancel context.CancelFunc
+	wg       sync.WaitGroup
+	ownerCtx context.Context
+	cancel   context.CancelFunc
 	net.PacketConn
 	peer *net.UDPAddr
 
@@ -32,9 +33,7 @@ type realmConnClient struct {
 	punchInterval time.Duration
 }
 
-func NewConnClient(config *Config, raw net.PacketConn) (net.PacketConn, error) {
-	ctx, cancel := context.WithCancel(context.Background())
-
+func NewConnClient(ctx context.Context, ownerCtx context.Context, config *Config, raw net.PacketConn) (net.PacketConn, error) {
 	family := Family_Dual
 	switch config.IPMode {
 	case "dual":
@@ -48,18 +47,23 @@ func NewConnClient(config *Config, raw net.PacketConn) (net.PacketConn, error) {
 	if config.PortMapping != nil && config.PortMapping.Enabled {
 		var err error
 		start := time.Now()
-		mapper, err = NewPortMapper(context.Background(), raw.LocalAddr().(*net.UDPAddr).Port, PortMapConfig{Timeout: time.Duration(config.PortMapping.Timeout) * time.Second, Lifetime: time.Duration(config.PortMapping.Lifetime) * time.Second})
+		mapper, err = NewPortMapper(ctx, raw.LocalAddr().(*net.UDPAddr).Port, PortMapConfig{Timeout: time.Duration(config.PortMapping.Timeout) * time.Second, Lifetime: time.Duration(config.PortMapping.Lifetime) * time.Second})
 		if err != nil {
-			errors.LogErrorInner(context.Background(), err, "[realm] [port mapping] [", raw.LocalAddr().(*net.UDPAddr).Port, "] init failed after ", time.Since(start))
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(context.Background(), err, "[realm] [port mapping] [", raw.LocalAddr().(*net.UDPAddr).Port, "] init failed after ", time.Since(start))
+			}
 		} else {
-			errors.LogDebug(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] gateway ", mapper.GatewayType(), ", external ", mapper.ExternalAddr())
-			errors.LogDebug(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] init success with ", time.Since(start))
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] gateway ", mapper.GatewayType(), ", external ", mapper.ExternalAddr())
+			}
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] init success with ", time.Since(start))
+			}
 		}
 	}
 
 	conn := &realmConnClient{
-		ctx:        ctx,
-		cancel:     cancel,
+		ownerCtx:   ownerCtx,
 		PacketConn: raw,
 
 		realmClient:   NewClient(config.Scheme, config.Host, config.Port, config.Token, config.TlsConfig),
@@ -71,20 +75,31 @@ func NewConnClient(config *Config, raw net.PacketConn) (net.PacketConn, error) {
 		punchTimeout:  defaultPunchTimeout,
 		punchInterval: defaultPunchInterval,
 	}
-	return conn.getpeer()
+	peer, err := conn.getpeer(ctx)
+	if err != nil {
+		if mapper != nil {
+			_ = mapper.Close()
+		}
+		return nil, err
+	}
+	return peer, nil
 }
 
-func (c *realmConnClient) getpeer() (net.PacketConn, error) {
+func (c *realmConnClient) getpeer(ctx context.Context) (net.PacketConn, error) {
 	start := time.Now()
-	servers := resolveSTUNServers(c.PacketConn.LocalAddr().(*net.UDPAddr).IP, c.stunServers, c.family)
-	errors.LogDebug(context.Background(), "[realm] update stun servers ", servers, " with ", time.Since(start))
+	servers := resolveSTUNServers(ctx, c.PacketConn.LocalAddr().(*net.UDPAddr).IP, c.stunServers, c.family)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "[realm] update stun servers ", servers, " with ", time.Since(start))
+	}
 	if len(servers) == 0 {
 		return nil, errors.New("empty locals")
 	}
 
 	start = time.Now()
 	locals := c.discover(servers)
-	errors.LogDebug(context.Background(), "[realm] update stun locals ", locals, " with ", time.Since(start))
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "[realm] update stun locals ", locals, " with ", time.Since(start))
+	}
 	if len(locals) == 0 {
 		return nil, errors.New("empty locals")
 	}
@@ -92,21 +107,29 @@ func (c *realmConnClient) getpeer() (net.PacketConn, error) {
 	meta := common.Must2(NewPunchMetadata())
 
 	start = time.Now()
-	resp, err := c.realmClient.Connect(context.Background(), c.realmID, ConnectRequest{
+	resp, err := c.realmClient.Connect(ctx, c.realmID, ConnectRequest{
 		Addresses:     addrPortStrings(locals),
 		PunchMetadata: meta,
 	})
 	if err != nil {
 		return nil, err
 	}
-	errors.LogDebug(context.Background(), "[realm] ", c.realmID, " ", meta.Nonce, " connect ", resp.Addresses, " with ", time.Since(start))
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "[realm] ", c.realmID, " ", meta.Nonce, " connect ", resp.Addresses, " with ", time.Since(start))
+	}
 
 	peers, _ := parseAddrPorts(resp.Addresses)
-	errors.LogDebug(context.Background(), "[realm] update peers ", peers)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "[realm] update peers ", peers)
+	}
 	filteredPeers, seen := candidatePunchAddrs(locals, peers, c.family)
-	errors.LogDebug(context.Background(), "[realm] filtered peers ", filteredPeers)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "[realm] filtered peers ", filteredPeers)
+	}
 	expandedPeers := expandSymmetricNATCandidates(filteredPeers, seen)
-	errors.LogDebug(context.Background(), "[realm] expanded peers ", expandedPeers)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "[realm] expanded peers ", expandedPeers)
+	}
 
 	if len(expandedPeers) == 0 {
 		return nil, errors.New("empty peers")
@@ -117,11 +140,16 @@ func (c *realmConnClient) getpeer() (net.PacketConn, error) {
 	if err != nil {
 		return nil, errors.New("punch fail").Base(err)
 	}
-	errors.LogDebug(context.Background(), "[realm] punch peer ", peer, " with ", time.Since(start))
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "[realm] punch peer ", peer, " with ", time.Since(start))
+	}
 
 	if c.mapper != nil {
+		// Renewal belongs to the connection and its owner, not the initial dial.
+		renewCtx, cancel := xctx.ContextWithParents(context.WithoutCancel(ctx), c.ownerCtx)
+		c.cancel = cancel
 		c.wg.Add(1)
-		go portMapLoop(c.ctx, c.mapper, c.wg.Done)
+		go portMapLoop(renewCtx, c.mapper, c.wg.Done)
 	}
 
 	c.peer = peer
@@ -211,17 +239,21 @@ func (c *realmConnClient) WriteTo(p []byte, addr net.Addr) (n int, err error) {
 }
 
 func (c *realmConnClient) Close() error {
-	// Sadly, closing the core does not first close the sockets created for outbound connections
-	c.cancel()
+	if c.cancel != nil {
+		c.cancel()
+	}
+	err := c.PacketConn.Close()
 	c.wg.Wait()
-	return nil
+	return err
 }
 
 func portMapLoop(ctx context.Context, mapper *PortMapper, done func()) {
 	defer func() {
 		err := mapper.Close()
 		done()
-		errors.LogDebug(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] removed with ", err)
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] removed with ", err)
+		}
 	}()
 	interval := mapper.Lifetime() / 2
 	if interval <= 0 {
@@ -241,14 +273,20 @@ func portMapLoop(ctx context.Context, mapper *PortMapper, done func()) {
 					return
 				}
 				if !failing {
-					errors.LogError(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] renewal failed")
+					if errors.ErrorEnabled() {
+						errors.LogError(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] renewal failed")
+					}
 					failing = true
 				}
 				continue
 			}
-			errors.LogDebug(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] external ", mapper.ExternalAddr(), ", changed ", changed)
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] external ", mapper.ExternalAddr(), ", changed ", changed)
+			}
 			if failing {
-				errors.LogError(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] recovered")
+				if errors.ErrorEnabled() {
+					errors.LogError(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] recovered")
+				}
 				failing = false
 			}
 		}

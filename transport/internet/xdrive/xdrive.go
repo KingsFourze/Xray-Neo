@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	xctx "github.com/xtls/xray-core/common/ctx"
 	"github.com/xtls/xray-core/common/errors"
 	"github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/transport/internet"
@@ -132,9 +133,15 @@ func Dial(ctx context.Context, dest net.Destination, streamSettings *internet.Me
 			return nil, err
 		}
 		r := lazyRing(session, depth, ids)
-		errors.LogInfo(ctx, "opened session ", session, " in ", depth, " slots")
+		if errors.InfoEnabled() {
+			errors.LogInfo(ctx, "opened session ", session, " in ", depth, " slots")
+		}
 		first := make(chan []byte, 1) // Slot zero can arrive after the announcement deadline.
-		conn := newSlotConn(context.Background(), slots, r.Up, r.Down, p, nil, first, release)
+		connCtx, cancelConn := xctx.ContextWithParents(context.WithoutCancel(ctx), streamSettings.FinalMask.OwnerCtx)
+		conn := newSlotConn(connCtx, slots, r.Up, r.Down, p, nil, first, func() {
+			cancelConn()
+			release()
+		})
 		conn.publishWG.Go(func() {
 			announce, _ := json.Marshal(r)
 			file := driveFile{}
@@ -164,8 +171,14 @@ func Dial(ctx context.Context, dest net.Destination, streamSettings *internet.Me
 		release()
 		return nil, errors.New("failed to announce session ", session).Base(err)
 	}
-	errors.LogInfo(ctx, "opened session ", session)
-	return newConn(context.Background(), wal, uplinkPrefix(session), downlinkPrefix(session), p, false, release), nil
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "opened session ", session)
+	}
+	connCtx, cancelConn := xctx.ContextWithParents(context.WithoutCancel(ctx), streamSettings.FinalMask.OwnerCtx)
+	return newConn(connCtx, wal, uplinkPrefix(session), downlinkPrefix(session), p, false, func() {
+		cancelConn()
+		release()
+	}), nil
 }
 
 type Listener struct {
@@ -213,7 +226,7 @@ func Serve(ctx context.Context, address net.Address, port net.Port, streamSettin
 		return nil, err
 	}
 
-	listenerCtx, cancel := context.WithCancel(context.Background())
+	listenerCtx, cancel := context.WithCancel(ctx)
 	listener := &Listener{
 		ctx:           listenerCtx,
 		cancel:        cancel,
@@ -237,7 +250,9 @@ func (l *Listener) acceptLoop(logCtx context.Context) {
 	for {
 		accepted, err := l.acceptPending(logCtx)
 		if err != nil && !isAuthError(err) {
-			errors.LogWarningInner(logCtx, err, "failed to list sessions")
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(logCtx, err, "failed to list sessions")
+			}
 		}
 		if accepted {
 			active = time.Now()
@@ -279,7 +294,9 @@ func (l *Listener) acceptPending(logCtx context.Context) (bool, error) {
 			conn, err := l.accept(logCtx, id, listed, expires)
 			if conn == nil && err != errAnnouncementClaimed {
 				if err != nil && !a.warned {
-					errors.LogWarningInner(logCtx, err, "failed to accept the announcement of session ", id)
+					if errors.WarningEnabled() {
+						errors.LogWarningInner(logCtx, err, "failed to accept the announcement of session ", id)
+					}
 					a.warned = true
 				}
 				if _, refused := err.(refusedPayload); !refused {
@@ -293,7 +310,7 @@ func (l *Listener) acceptPending(logCtx context.Context) (bool, error) {
 			}
 			if conn != nil {
 				accepted = true
-				l.addConn(conn)
+				l.addConn(l.ctx, conn)
 			}
 		}
 		l.announcements[listed.Name] = a
@@ -343,11 +360,15 @@ func (l *Listener) accept(logCtx context.Context, id string, listed Entry, expir
 			err = slots.claimAnnouncement(admit, &r.Down, l.claimant)
 		}
 		if r != nil && err == nil && admit.Err() == nil && time.Now().Before(expires) {
-			errors.LogInfo(logCtx, "accepted session ", id, " in ", len(r.Down.Slots), " slots")
+			if errors.InfoEnabled() {
+				errors.LogInfo(logCtx, "accepted session ", id, " in ", len(r.Down.Slots), " slots")
+			}
 			return newSlotConn(l.ctx, slots, r.Down, r.Up, l.params, r.First, nil, release), nil
 		}
 	} else if admit.Err() == nil && time.Now().Before(expires) {
-		errors.LogInfo(logCtx, "accepted session ", id)
+		if errors.InfoEnabled() {
+			errors.LogInfo(logCtx, "accepted session ", id)
+		}
 		return newConn(l.ctx, storage.(Storage), downlinkPrefix(id), uplinkPrefix(id), l.params, true, release), nil
 	}
 	release()
@@ -380,7 +401,9 @@ func (l *Listener) drop(logCtx context.Context, entries []announcementCleanup) {
 				err = l.storage.Delete(l.ctx, name)
 			}
 			if err != nil {
-				errors.LogDebug(logCtx, "failed to drop ", name, ": ", err)
+				if errors.DebugEnabled() {
+					errors.LogDebug(logCtx, "failed to drop ", name, ": ", err)
+				}
 				backoff = cleanupRetryDelay + jitter(cleanupRetryDelay)
 			}
 		}
@@ -395,7 +418,9 @@ func (l *Listener) collectLoop(logCtx context.Context) {
 		}
 		sessions, err := l.storage.List(l.ctx, streamsDir)
 		if err != nil {
-			errors.LogWarningInner(logCtx, err, "failed to collect abandoned sessions")
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(logCtx, err, "failed to collect abandoned sessions")
+			}
 			continue
 		}
 		sweep := time.Now()
@@ -412,7 +437,9 @@ func (l *Listener) collectLoop(logCtx context.Context) {
 			expired := seen && last != sweep // Idle on two consecutive, TTL-spaced sweeps.
 			if expired {
 				if err := l.storage.backend.Delete(l.ctx, sessionPrefix(id)); err != nil {
-					errors.LogWarningInner(logCtx, err, "failed to collect ", id)
+					if errors.WarningEnabled() {
+						errors.LogWarningInner(logCtx, err, "failed to collect ", id)
+					}
 				} else {
 					l.idle.Delete(id)
 				}

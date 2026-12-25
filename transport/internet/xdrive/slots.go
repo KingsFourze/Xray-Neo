@@ -538,7 +538,9 @@ func (w *slotWriter) offerFrameCredit(ack slotCredit) {
 }
 
 func (w *slotWriter) readCredit(ctx context.Context) (slotCredit, error) {
-	errors.LogDebug(ctx, "xdrive watermark GET")
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "xdrive watermark GET")
+	}
 	f, err := w.store.readFile(ctx, w.table.Watermark, "description")
 	m := slotWatermark{Seq: -1, Rate: -1}
 	last := w.creditLimit()
@@ -595,7 +597,9 @@ func (w *slotWriter) applyCredit(ack *slotCredit) bool {
 	w.mediaAcked = w.through[ack.Seq%int64(len(w.through))]
 	w.acked.Store(ack.Seq)
 	w.markProgress()
-	errors.LogDebug(w.ctx, "xdrive credit seq ", w.next, " ack ", ack.Seq, " frame ", w.frame)
+	if errors.DebugEnabled() {
+		errors.LogDebug(w.ctx, "xdrive credit seq ", w.next, " ack ", ack.Seq, " frame ", w.frame)
+	}
 	return true
 }
 
@@ -871,7 +875,9 @@ func (w *slotWriter) publish(f slotFrame, credit time.Duration) {
 		return
 	}
 	if f.mode == slotStream {
-		errors.LogDebug(w.ctx, "xdrive upload seq ", f.seq, " bytes ", f.size, " credit ", credit, " put ", time.Since(started))
+		if errors.DebugEnabled() {
+			errors.LogDebug(w.ctx, "xdrive upload seq ", f.seq, " bytes ", f.size, " credit ", credit, " put ", time.Since(started))
+		}
 	}
 	w.markProgress()
 }
@@ -1181,7 +1187,9 @@ func (r *slotReader) readFrame(ctx context.Context, j *readSlot, f slotFrame, st
 	started := time.Now()
 	ctx = context.WithValue(ctx, mediaHeadKey{}, j.ahead.Done())
 	err := r.store.readFrameStream(ctx, r.table.Slots[f.seq%int64(len(r.table.Slots))], f, body, &r.verified)
-	errors.LogDebug(ctx, "xdrive read seq ", f.seq, " bytes ", f.size, " find ", found.Sub(start), " budget ", started.Sub(found), " body ", time.Since(started), " err ", err)
+	if errors.DebugEnabled() {
+		errors.LogDebug(ctx, "xdrive read seq ", f.seq, " bytes ", f.size, " find ", found.Sub(start), " budget ", started.Sub(found), " body ", time.Since(started), " err ", err)
+	}
 	if err == nil {
 		r.delivery.observe(time.Now(), f.size)
 		r.confirmRead(f.seq)
@@ -1417,7 +1425,9 @@ func (r *slotReader) ackLoop(live context.Context, writerDone <-chan struct{}) {
 			continue
 		}
 		description, _ := json.Marshal(current.watermark())
-		errors.LogDebug(ctx, "xdrive watermark write seq ", current.Seq)
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "xdrive watermark write seq ", current.Seq)
+		}
 		err := r.store.writeFile(ctx, r.table.Watermark, name, driveFile{Description: string(description)}, nil, nil, nil)
 		if context.Cause(live) == errSlotPeerEnd {
 			return

@@ -67,10 +67,14 @@ func (f *MphDomainMatcherFactory) BuildMatcher(rules []*DomainRule) (DomainMatch
 		f.Lock()
 		defer f.Unlock()
 		if g, ok := f.shared.Load(key); ok {
-			errors.LogDebug(context.Background(), "geodata mph domain matcher cache HIT for ", len(rules), " rules")
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "geodata mph domain matcher cache HIT for ", len(rules), " rules")
+			}
 			return g, nil
 		}
-		errors.LogDebug(context.Background(), "geodata mph domain matcher cache MISS for ", len(rules), " rules")
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "geodata mph domain matcher cache MISS for ", len(rules), " rules")
+		}
 	}
 	g := strmatcher.NewMphValueMatcher()
 	for i, r := range rules {
@@ -111,10 +115,14 @@ func (f *CompactMphDomainMatcherFactory) getOrCreateFrom(rule *GeoSiteRule) (*st
 	defer f.Unlock()
 
 	if s, ok := f.shared.Load(key); ok {
-		errors.LogDebug(context.Background(), "geodata geosite matcher cache HIT ", key)
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "geodata geosite matcher cache HIT ", key)
+		}
 		return s, nil
 	}
-	errors.LogDebug(context.Background(), "geodata geosite matcher cache MISS ", key)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "geodata geosite matcher cache MISS ", key)
+	}
 
 	s := strmatcher.NewMphValueMatcher()
 	if err := loadSiteMatchers(rule, func(m strmatcher.Matcher) { s.Add(m, 0) }); err != nil {
@@ -185,7 +193,9 @@ func loadSiteMatchers(rule *GeoSiteRule, add func(strmatcher.Matcher)) error {
 	return loadSite(rule.File, rule.Code, rule.Attrs, func(t Domain_Type, value []byte) {
 		m, err := parseDomain(&Domain{Type: t, Value: string(value)})
 		if err != nil {
-			errors.LogError(context.Background(), "ignore invalid geosite entry in ", rule.File, ":", rule.Code, " at index ", i, ", ", err)
+			if errors.ErrorEnabled() {
+				errors.LogError(context.Background(), "ignore invalid geosite entry in ", rule.File, ":", rule.Code, " at index ", i, ", ", err)
+			}
 		} else {
 			add(m)
 		}

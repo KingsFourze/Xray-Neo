@@ -92,6 +92,22 @@ func New(msg ...interface{}) *Error {
 	}
 }
 
+func DebugEnabled() bool {
+	return log.Enabled(log.Severity_Debug)
+}
+
+func InfoEnabled() bool {
+	return log.Enabled(log.Severity_Info)
+}
+
+func WarningEnabled() bool {
+	return log.Enabled(log.Severity_Warning)
+}
+
+func ErrorEnabled() bool {
+	return log.Enabled(log.Severity_Error)
+}
+
 func LogDebug(ctx context.Context, msg ...interface{}) {
 	doLog(ctx, nil, log.Severity_Debug, msg...)
 }

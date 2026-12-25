@@ -62,14 +62,45 @@ func init() {
 	platform.RegisterEnvReload(reloadEnvSettings)
 }
 
+// globalIDEntry memoizes GetGlobalID for the most recent inbound source. The
+// base key slice identity guards against staleness after an env key reload.
+type globalIDEntry struct {
+	source net.Destination
+	key    []byte
+	id     [8]byte
+}
+
+var globalIDCache atomic.Pointer[globalIDEntry]
+
+// sameBaseKey reports whether two base key slices share a backing array.
+// ensureBaseKey only replaces the slice when XUDPBaseKey is reloaded, so a
+// different array means any cached id was derived from an old key.
+func sameBaseKey(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	return len(a) == 0 || &a[0] == &b[0]
+}
+
 func GetGlobalID(ctx context.Context) (globalID [8]byte) {
 	if inbound := session.InboundFromContext(ctx); inbound != nil && inbound.Source.Network == net.Network_UDP &&
 		(inbound.Name == "dokodemo-door" || inbound.Name == "socks" || inbound.Name == "tun") {
-		h := blake3.New(8, ensureBaseKey())
-		h.Write([]byte(inbound.Source.String()))
-		copy(globalID[:], h.Sum(nil))
+		source := inbound.Source
+		key := ensureBaseKey()
+		// All net.Address implementations are comparable value types, so the
+		// source comparison below cannot panic on a non-comparable dynamic type.
+		if entry := globalIDCache.Load(); entry != nil && entry.source == source && sameBaseKey(entry.key, key) {
+			globalID = entry.id
+		} else {
+			h := blake3.New(8, key)
+			h.Write([]byte(source.String()))
+			copy(globalID[:], h.Sum(nil))
+			globalIDCache.Store(&globalIDEntry{source: source, key: key, id: globalID})
+		}
 		if Show.Load() {
-			errors.LogInfo(ctx, fmt.Sprintf("XUDP inbound.Source.String(): %v\tglobalID: %v\n", inbound.Source.String(), globalID))
+			if errors.InfoEnabled() {
+				errors.LogInfo(ctx, fmt.Sprintf("XUDP inbound.Source.String(): %v\tglobalID: %v\n", source.String(), globalID))
+			}
 		}
 	}
 	return

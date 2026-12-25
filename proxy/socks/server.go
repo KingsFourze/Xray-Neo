@@ -17,10 +17,10 @@ import (
 	"github.com/xtls/xray-core/common/protocol"
 	udp_proto "github.com/xtls/xray-core/common/protocol/udp"
 	"github.com/xtls/xray-core/common/session"
+	"github.com/xtls/xray-core/core/runtime"
 	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/proxy/http"
 	"github.com/xtls/xray-core/transport/internet/stat"
-	"github.com/xtls/xray-core/transport/internet/udp"
 )
 
 // Server is a SOCKS 5 proxy server
@@ -32,10 +32,10 @@ type Server struct {
 
 // NewServer creates a new Server object.
 func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
-	deps := proxy.DependenciesFromContext(ctx)
+	instance := runtime.MustFromContext(ctx)
 	s := &Server{
 		config:        config,
-		policyManager: deps.Policy,
+		policyManager: instance.Policy,
 	}
 	httpConfig := &http.ServerConfig{
 		UserLevel: config.UserLevel,
@@ -75,13 +75,17 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 		firstbyte := make([]byte, 1)
 		if n, err := conn.Read(firstbyte); n == 0 {
 			if goerrors.Is(err, io.EOF) {
-				errors.LogInfo(ctx, "Connection closed immediately, likely health check connection")
+				if errors.InfoEnabled() {
+					errors.LogInfo(ctx, "Connection closed immediately, likely health check connection")
+				}
 				return nil
 			}
 			return errors.New("failed to read from connection").Base(err)
 		}
 		if firstbyte[0] != 5 && firstbyte[0] != 4 { // Check if it is Socks5/4/4a
-			errors.LogDebug(ctx, "Not Socks request, try to parse as HTTP request")
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "Not Socks request, try to parse as HTTP request")
+			}
 			return s.httpServer.ProcessWithFirstbyte(ctx, network, conn, dispatcher, firstbyte...)
 		}
 		return s.processTCP(ctx, conn, dispatcher, firstbyte)
@@ -93,7 +97,9 @@ func (s *Server) Process(ctx context.Context, network net.Network, conn stat.Con
 func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatcher routing.Dispatcher, firstbyte []byte) error {
 	plcy := s.policy()
 	if err := conn.SetReadDeadline(time.Now().Add(plcy.Timeouts.Handshake)); err != nil {
-		errors.LogInfoInner(ctx, err, "failed to set deadline")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "failed to set deadline")
+		}
 	}
 
 	inbound := session.InboundFromContext(ctx)
@@ -115,11 +121,11 @@ func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatche
 		Reader: buf.NewReader(conn),
 		Buffer: buf.MultiBuffer{buf.FromBytes(firstbyte)},
 	}
-	request, tempUDPConn, err := svrSession.Handshake(reader, conn)
+	request, tempUDPConn, err := svrSession.Handshake(ctx, reader, conn)
 	defer common.CloseIfExists(tempUDPConn)
 	if err != nil {
 		if inbound.Source.IsValid() {
-			log.Record(&log.AccessMessage{
+			log.RecordAccess(&log.AccessMessage{
 				From:   inbound.Source,
 				To:     "",
 				Status: log.AccessRejected,
@@ -133,13 +139,17 @@ func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatche
 	}
 
 	if err := conn.SetReadDeadline(time.Time{}); err != nil {
-		errors.LogInfoInner(ctx, err, "failed to clear deadline")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "failed to clear deadline")
+		}
 	}
 
 	if request.Command == protocol.RequestCommandTCP {
 		dest := request.Destination()
-		errors.LogInfo(ctx, "TCP Connect request to ", dest)
-		if inbound.Source.IsValid() {
+		if errors.InfoEnabled() {
+			errors.LogInfo(ctx, "TCP Connect request to ", dest)
+		}
+		if inbound.Source.IsValid() && log.AccessEnabled() {
 			ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
 				From:   inbound.Source,
 				To:     dest,
@@ -190,9 +200,11 @@ func (s *Server) processTCP(ctx context.Context, conn stat.Connection, dispatche
 }
 
 func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dispatcher routing.Dispatcher) error {
-	udpServer := udp.NewDispatcher(dispatcher, func(ctx context.Context, packet *udp_proto.Packet) {
+	udpServer := routing.NewUDPDispatcher(dispatcher, func(ctx context.Context, packet *udp_proto.Packet) {
 		payload := packet.Payload
-		errors.LogDebug(ctx, "writing back UDP response with ", payload.Len(), " bytes")
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "writing back UDP response with ", payload.Len(), " bytes")
+		}
 
 		request := protocol.RequestHeaderFromContext(ctx)
 		if request == nil {
@@ -212,14 +224,16 @@ func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dis
 		payload.Release()
 
 		if err != nil {
-			errors.LogWarningInner(ctx, err, "failed to write UDP response")
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(ctx, err, "failed to write UDP response")
+			}
 			return
 		}
 
 		conn.Write(udpMessage.Bytes())
 		udpMessage.Release()
 	})
-	defer udpServer.RemoveRay()
+	defer udpServer.Close()
 
 	inbound := session.InboundFromContext(ctx)
 
@@ -240,14 +254,18 @@ func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dis
 				newInbound.Local = net.DestinationFromAddr(conn.LocalAddr())
 				inbound = &newInbound
 				ctx = session.ContextWithInbound(ctx, inbound)
-				errors.LogInfo(ctx, "client UDP connection from ", inbound.Source)
+				if errors.InfoEnabled() {
+					errors.LogInfo(ctx, "client UDP connection from ", inbound.Source)
+				}
 			}
 		})
 
 		for _, payload := range mpayload {
 			request, err := DecodeUDPPacket(payload)
 			if err != nil {
-				errors.LogInfoInner(ctx, err, "failed to parse UDP request")
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(ctx, err, "failed to parse UDP request")
+				}
 				payload.Release()
 				continue
 			}
@@ -260,8 +278,10 @@ func (s *Server) handleUDPPayload(ctx context.Context, conn stat.Connection, dis
 			destination := request.Destination()
 
 			currentPacketCtx := ctx
-			errors.LogDebug(ctx, "send packet to ", destination, " with ", payload.Len(), " bytes")
-			if inbound != nil && inbound.Source.IsValid() {
+			if errors.DebugEnabled() {
+				errors.LogDebug(ctx, "send packet to ", destination, " with ", payload.Len(), " bytes")
+			}
+			if inbound != nil && inbound.Source.IsValid() && log.AccessEnabled() {
 				currentPacketCtx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
 					From:   inbound.Source,
 					To:     destination,

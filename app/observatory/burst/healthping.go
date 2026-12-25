@@ -66,7 +66,9 @@ func NewHealthPing(ctx context.Context, dispatcher routing.Dispatcher, config *H
 	if settings.Interval == 0 {
 		settings.Interval = 1 * time.Minute
 	} else if settings.Interval < 10*time.Second {
-		errors.LogWarning(ctx, "health check interval is too small, 10s is applied")
+		if errors.WarningEnabled() {
+			errors.LogWarning(ctx, "health check interval is too small, 10s is applied")
+		}
 		settings.Interval = 10 * time.Second
 	}
 	if settings.SamplingCount <= 0 {
@@ -100,7 +102,9 @@ func (h *HealthPing) StartScheduler(selector func() ([]string, error)) {
 	go func() {
 		tags, err := selector()
 		if err != nil {
-			errors.LogWarning(h.ctx, "error select outbounds for initial health check: ", err)
+			if errors.WarningEnabled() {
+				errors.LogWarning(h.ctx, "error select outbounds for initial health check: ", err)
+			}
 			return
 		}
 		h.Check(tags)
@@ -111,13 +115,18 @@ func (h *HealthPing) StartScheduler(selector func() ([]string, error)) {
 			go func() {
 				tags, err := selector()
 				if err != nil {
-					errors.LogWarning(h.ctx, "error select outbounds for scheduled health check: ", err)
+					if errors.WarningEnabled() {
+						errors.LogWarning(h.ctx, "error select outbounds for scheduled health check: ", err)
+					}
 					return
 				}
 				subCtx, cancel := context.WithCancel(h.ctx)
+				defer cancel()
 				old := h.cancelPending.Swap(&cancel)
 				if old != nil {
-					errors.LogDebug(h.ctx, "scheduled health check not finished before next round, canceling previous one")
+					if errors.DebugEnabled() {
+						errors.LogDebug(h.ctx, "scheduled health check not finished before next round, canceling previous one")
+					}
 					(*old)()
 				}
 				h.doCheck(subCtx, tags, interval, h.Settings.SamplingCount)
@@ -136,11 +145,10 @@ func (h *HealthPing) StartScheduler(selector func() ([]string, error)) {
 
 // StopScheduler implements the HealthChecker
 func (h *HealthPing) StopScheduler() {
-	if h.ticker == nil {
-		return
+	if h.ticker != nil {
+		h.ticker.Stop()
+		h.ticker = nil
 	}
-	h.ticker.Stop()
-	h.ticker = nil
 	h.cancelCtx()
 }
 
@@ -149,7 +157,9 @@ func (h *HealthPing) Check(tags []string) error {
 	if len(tags) == 0 {
 		return nil
 	}
-	errors.LogInfo(h.ctx, "perform one-time health check for tags ", tags)
+	if errors.InfoEnabled() {
+		errors.LogInfo(h.ctx, "perform one-time health check for tags ", tags)
+	}
 	h.doCheck(h.ctx, tags, 0, 1)
 	return nil
 }
@@ -172,7 +182,6 @@ func (h *HealthPing) doCheck(ctx context.Context, tags []string, duration time.D
 	for _, tag := range tags {
 		handler := tag
 		client := newPingClient(
-			h.ctx,
 			h.dispatcher,
 			h.Settings.Destination,
 			h.Settings.Timeout,
@@ -184,8 +193,13 @@ func (h *HealthPing) doCheck(ctx context.Context, tags []string, duration time.D
 				delay = time.Duration(dice.RollInt63n(int64(duration)))
 			}
 			timers = append(timers, time.AfterFunc(delay, func() {
-				errors.LogDebug(h.ctx, "checking ", handler)
-				delay, err := client.MeasureDelay(h.Settings.HttpMethod)
+				if ctx.Err() != nil {
+					return
+				}
+				if errors.DebugEnabled() {
+					errors.LogDebug(ctx, "checking ", handler)
+				}
+				delay, err := client.MeasureDelay(ctx, h.Settings.HttpMethod)
 				if err == nil {
 					ch <- &rtt{
 						handler: handler,
@@ -193,20 +207,27 @@ func (h *HealthPing) doCheck(ctx context.Context, tags []string, duration time.D
 					}
 					return
 				}
-				if !h.checkConnectivity() {
-					errors.LogWarning(h.ctx, "network is down")
+				if ctx.Err() != nil {
+					return
+				}
+				if !h.checkConnectivity(ctx) {
+					if errors.WarningEnabled() {
+						errors.LogWarning(ctx, "network is down")
+					}
 					ch <- &rtt{
 						handler: handler,
 						value:   0,
 					}
 					return
 				}
-				errors.LogWarning(h.ctx, fmt.Sprintf(
-					"error ping %s with %s: %s",
-					h.Settings.Destination,
-					handler,
-					err,
-				))
+				if errors.WarningEnabled() {
+					errors.LogWarning(ctx, fmt.Sprintf(
+						"error ping %s with %s: %s",
+						h.Settings.Destination,
+						handler,
+						err,
+					))
+				}
 				ch <- &rtt{
 					handler: handler,
 					value:   rttFailed,
@@ -271,7 +292,7 @@ func (h *HealthPing) Cleanup(tags []string) {
 
 // checkConnectivity checks the network connectivity, it returns
 // true if network is good or "connectivity check url" not set
-func (h *HealthPing) checkConnectivity() bool {
+func (h *HealthPing) checkConnectivity(ctx context.Context) bool {
 	if h.Settings.Connectivity == "" {
 		return true
 	}
@@ -279,7 +300,7 @@ func (h *HealthPing) checkConnectivity() bool {
 		h.Settings.Connectivity,
 		h.Settings.Timeout,
 	)
-	if _, err := tester.MeasureDelay(h.Settings.HttpMethod); err != nil {
+	if _, err := tester.MeasureDelay(ctx, h.Settings.HttpMethod); err != nil {
 		return false
 	}
 	return true

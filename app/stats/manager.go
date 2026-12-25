@@ -37,7 +37,9 @@ func (m *Instance) RegisterCounter(name string) (Counter, error) {
 	if _, found := m.counters[name]; found {
 		return nil, errors.New("counterImpl ", name, " already registered.")
 	}
-	errors.LogDebug(context.Background(), "create new counter ", name)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "create new counter ", name)
+	}
 	c := new(counterImpl)
 	m.counters[name] = c
 	return c, nil
@@ -53,7 +55,9 @@ func (m *Instance) GetOrRegisterCounter(name string) (Counter, error) {
 	if c, found := m.counters[name]; found {
 		return c, nil
 	}
-	errors.LogDebug(context.Background(), "create new counter ", name)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "create new counter ", name)
+	}
 	c := new(counterImpl)
 	m.counters[name] = c
 	return c, nil
@@ -64,7 +68,9 @@ func (m *Instance) UnregisterCounter(name string) error {
 	defer m.access.Unlock()
 
 	if _, found := m.counters[name]; found {
-		errors.LogDebug(context.Background(), "remove counter ", name)
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "remove counter ", name)
+		}
 		delete(m.counters, name)
 	}
 	return nil
@@ -102,7 +108,9 @@ func (m *Instance) RegisterOnlineMap(name string) (OnlineMap, error) {
 	if _, found := m.onlineMaps[name]; found {
 		return nil, errors.New("onlineMapImpl ", name, " already registered.")
 	}
-	errors.LogDebug(context.Background(), "create new onlineMapImpl ", name)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "create new onlineMapImpl ", name)
+	}
 	om := NewOnlineMap()
 	m.onlineMaps[name] = om
 	return om, nil
@@ -118,7 +126,9 @@ func (m *Instance) GetOrRegisterOnlineMap(name string) (OnlineMap, error) {
 	if om, found := m.onlineMaps[name]; found {
 		return om, nil
 	}
-	errors.LogDebug(context.Background(), "create new onlineMapImpl ", name)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "create new onlineMapImpl ", name)
+	}
 	om := NewOnlineMap()
 	m.onlineMaps[name] = om
 	return om, nil
@@ -129,7 +139,9 @@ func (m *Instance) UnregisterOnlineMap(name string) error {
 	defer m.access.Unlock()
 
 	if _, found := m.onlineMaps[name]; found {
-		errors.LogDebug(context.Background(), "remove onlineMapImpl ", name)
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "remove onlineMapImpl ", name)
+		}
 		delete(m.onlineMaps, name)
 	}
 	return nil
@@ -167,7 +179,9 @@ func (m *Instance) RegisterChannel(name string) (Channel, error) {
 	if _, found := m.channels[name]; found {
 		return nil, errors.New("ChannelImpl ", name, " already registered.")
 	}
-	errors.LogDebug(context.Background(), "create new channel ", name)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "create new channel ", name)
+	}
 	c := NewChannel(&ChannelConfig{BufferSize: 64, Blocking: false})
 	m.channels[name] = c
 	if m.running {
@@ -186,7 +200,9 @@ func (m *Instance) GetOrRegisterChannel(name string) (Channel, error) {
 	if c, found := m.channels[name]; found {
 		return c, nil
 	}
-	errors.LogDebug(context.Background(), "create new channel ", name)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "create new channel ", name)
+	}
 	c := NewChannel(&ChannelConfig{BufferSize: 64, Blocking: false})
 	if m.running {
 		// Start before publishing so no goroutine can observe an unstarted channel.
@@ -203,7 +219,9 @@ func (m *Instance) UnregisterChannel(name string) error {
 	defer m.access.Unlock()
 
 	if c, found := m.channels[name]; found {
-		errors.LogDebug(context.Background(), "remove channel ", name)
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "remove channel ", name)
+		}
 		delete(m.channels, name)
 		return c.Close()
 	}
@@ -260,12 +278,16 @@ func (m *Instance) Close() error {
 	defer m.access.Unlock()
 	m.running = false
 	for name := range m.onlineMaps {
-		errors.LogDebug(context.Background(), "remove onlineMapImpl ", name)
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "remove onlineMapImpl ", name)
+		}
 		delete(m.onlineMaps, name)
 	}
 	errs := []error{}
 	for name, channel := range m.channels {
-		errors.LogDebug(context.Background(), "remove channel ", name)
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "remove channel ", name)
+		}
 		delete(m.channels, name)
 		if err := channel.Close(); err != nil {
 			errs = append(errs, err)

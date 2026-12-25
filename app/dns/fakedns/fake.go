@@ -3,7 +3,6 @@ package fakedns
 import (
 	"context"
 	"math"
-	"math/big"
 	"sync"
 
 	"github.com/xtls/xray-core/app/dns/types"
@@ -12,12 +11,10 @@ import (
 	"github.com/xtls/xray-core/common/net"
 )
 
-var bigOne = big.NewInt(1)
-
 type Holder struct {
 	domainToIP cache.Lru
 	ipRange    *net.IPNet
-	nextIP     *big.Int // next candidate in ipRange; advances after each assign
+	nextIP     []byte // next candidate in ipRange; advances after each assign
 	mu         sync.Mutex
 
 	config *FakeDnsPool
@@ -87,13 +84,11 @@ func (fkdns *Holder) initialize(ipPoolCidr string, lruSize int) error {
 	}
 	fkdns.domainToIP = cache.NewLru(lruSize)
 	fkdns.ipRange = ipRange
-	// Fixed-width form so big.Int.Bytes() never strips a leading zero and
-	// net.IPAddress rejects the slice (len must be 4 or 16).
-	fkdns.nextIP = big.NewInt(0).SetBytes(ipToFixedBytes(ipRange.IP))
+	fkdns.nextIP = ipToFixedBytes(ipRange.IP)
 	return nil
 }
 
-// ipToFixedBytes returns a 4- or 16-byte big-endian IP for big.Int conversion.
+// ipToFixedBytes returns a 4- or 16-byte big-endian IP.
 func ipToFixedBytes(ip net.IP) []byte {
 	if v4 := ip.To4(); v4 != nil {
 		out := make([]byte, net.IPv4len)
@@ -105,29 +100,28 @@ func ipToFixedBytes(ip net.IP) []byte {
 	return out
 }
 
-// nextIPAddress builds a net.Address from nextIP, always padding to the pool width.
-// big.Int.Bytes() omits leading zeros; without padding, addresses like 10.0.0.1 become
-// a 3-byte slice, IPAddress returns nil, and reverse lookup / assignment can hang.
+// nextIPAddress builds a net.Address from nextIP, always using the pool width.
 func (fkdns *Holder) nextIPAddress() net.Address {
-	width := net.IPv4len
-	if fkdns.ipRange.IP.To4() == nil {
-		width = net.IPv6len
-	}
-	raw := fkdns.nextIP.Bytes()
-	if len(raw) > width {
-		raw = raw[len(raw)-width:]
-	}
-	padded := make([]byte, width)
-	copy(padded[width-len(raw):], raw)
-	return net.IPAddress(padded)
+	// net.IPAddress copies the bytes into the address value and never
+	// retains the slice, so the cursor can be passed directly.
+	return net.IPAddress(fkdns.nextIP)
 }
 
 func (fkdns *Holder) nextIPInPool() bool {
-	return fkdns.ipRange.Contains(fkdns.nextIPAddress().IP())
+	return fkdns.ipRange.Contains(fkdns.nextIP)
 }
 
 func (fkdns *Holder) resetNextIP() {
-	fkdns.nextIP.SetBytes(ipToFixedBytes(fkdns.ipRange.IP))
+	copy(fkdns.nextIP, ipToFixedBytes(fkdns.ipRange.IP))
+}
+
+func incIP(ip []byte) {
+	for i := len(ip) - 1; i >= 0; i-- {
+		ip[i]++
+		if ip[i] != 0 {
+			return
+		}
+	}
 }
 
 // GetFakeIPForDomain checks and generates a fake IP for a domain name
@@ -148,13 +142,13 @@ func (fkdns *Holder) GetFakeIPForDomain(domain string) []net.Address {
 			break
 		}
 
-		fkdns.nextIP.Add(fkdns.nextIP, bigOne)
+		incIP(fkdns.nextIP)
 		if !fkdns.nextIPInPool() {
 			fkdns.resetNextIP()
 		}
 	}
 	fkdns.domainToIP.Put(domain, ip)
-	fkdns.nextIP.Add(fkdns.nextIP, bigOne)
+	incIP(fkdns.nextIP)
 	if !fkdns.nextIPInPool() {
 		fkdns.resetNextIP()
 	}
@@ -169,7 +163,9 @@ func (fkdns *Holder) GetDomainFromFakeDNS(ip net.Address) string {
 	if k, ok := fkdns.domainToIP.GetKeyFromValue(ip); ok {
 		return k.(string)
 	}
-	errors.LogInfo(context.Background(), "A fake ip request to ", ip, ", however there is no matching domain name in fake DNS")
+	if errors.InfoEnabled() {
+		errors.LogInfo(context.Background(), "A fake ip request to ", ip, ", however there is no matching domain name in fake DNS")
+	}
 	return ""
 }
 

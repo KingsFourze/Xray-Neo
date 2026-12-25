@@ -83,7 +83,9 @@ func (c *FreedomReplyConfig) Build() (*freedom.Reply, error) {
 func (c *FreedomConfig) Build() (proto.Message, error) {
 	if c.IPsBlocked != nil {
 		// todo: remove legacy
-		errors.LogWarning(context.Background(), `The feature "ipsBlocked" has been removed and migrated to "firewall". Please update your config(s) according to release note and documentation.`)
+		if errors.WarningEnabled() {
+			errors.LogWarning(context.Background(), `The feature "ipsBlocked" has been removed and migrated to "firewall". Please update your config(s) according to release note and documentation.`)
+		}
 	}
 
 	config := new(freedom.Config)

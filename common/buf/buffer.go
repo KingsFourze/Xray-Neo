@@ -2,6 +2,7 @@ package buf
 
 import (
 	"io"
+	"sync"
 
 	"github.com/xtls/xray-core/common/bytespool"
 	"github.com/xtls/xray-core/common/errors"
@@ -33,11 +34,19 @@ type Buffer struct {
 	end       int32
 	ownership ownership
 	UDP       *net.Destination
+	fromPool  bool
 }
+
+var bufferPool sync.Pool
 
 // New creates a Buffer with 0 length and 8K capacity, managed.
 func New() *Buffer {
-	return &Buffer{v: bytespool.Alloc(Size)}
+	b, _ := bufferPool.Get().(*Buffer)
+	if b == nil {
+		b = new(Buffer)
+	}
+	*b = Buffer{v: bytespool.Alloc(Size), fromPool: true}
+	return b
 }
 
 // NewExisted creates a standard size Buffer with an existed bytearray, managed.
@@ -99,6 +108,10 @@ func (b *Buffer) Release() {
 		bytespool.Free(p)
 	}
 	b.UDP = nil
+	if b.fromPool {
+		b.fromPool = false
+		bufferPool.Put(b)
+	}
 }
 
 // Clear clears the content of the buffer, results an empty buffer with
@@ -133,6 +146,18 @@ func (b *Buffer) Extend(n int32) []byte {
 	ext := b.v[b.end:end]
 	b.end = end
 	clear(ext)
+	return ext
+}
+
+// ExtendForRead grows the buffer by n bytes without zeroing. The caller must
+// overwrite or shrink the returned slice before exposing buffer contents.
+func (b *Buffer) ExtendForRead(n int32) []byte {
+	end := b.end + n
+	if end > int32(len(b.v)) {
+		panic("extending out of bound")
+	}
+	ext := b.v[b.end:end]
+	b.end = end
 	return ext
 }
 

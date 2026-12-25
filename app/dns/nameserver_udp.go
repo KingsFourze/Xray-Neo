@@ -19,7 +19,6 @@ import (
 	udp_proto "github.com/xtls/xray-core/common/protocol/udp"
 	"github.com/xtls/xray-core/common/task"
 	"github.com/xtls/xray-core/transport/internet"
-	"github.com/xtls/xray-core/transport/internet/udp"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
@@ -28,8 +27,10 @@ type ClassicNameServer struct {
 	sync.RWMutex
 	cacheController *CacheController
 	address         *net.Destination
+	// addressStr caches address.String() for access logging; address is immutable after construction.
+	addressStr      string
 	requests        map[uint16]*udpDnsRequest
-	udpServer       *udp.Dispatcher
+	udpServer       *routing.UDPDispatcher
 	requestsCleanup *task.Periodic
 	reqID           uint32
 	clientIP        net.IP
@@ -50,6 +51,7 @@ func NewClassicNameServer(address net.Destination, dispatcher routing.Dispatcher
 	s := &ClassicNameServer{
 		cacheController: NewCacheController(strings.ToUpper(address.String()), disableCache, serveStale, serveExpiredTTL),
 		address:         &address,
+		addressStr:      address.String(),
 		requests:        make(map[uint16]*udpDnsRequest),
 		clientIP:        clientIP,
 	}
@@ -57,10 +59,17 @@ func NewClassicNameServer(address net.Destination, dispatcher routing.Dispatcher
 		Interval: time.Minute,
 		Execute:  s.RequestsCleanup,
 	}
-	s.udpServer = udp.NewDispatcher(dispatcher, s.HandleResponse)
+	s.udpServer = routing.NewUDPDispatcher(dispatcher, s.HandleResponse)
 
-	errors.LogInfo(context.Background(), "DNS: created UDP client initialized for ", address.NetAddr())
+	if errors.InfoEnabled() {
+		errors.LogInfo(context.Background(), "DNS: created UDP client initialized for ", address.NetAddr())
+	}
 	return s
+}
+
+// Close implements common.Closable.
+func (s *ClassicNameServer) Close() error {
+	return errors.Combine(s.udpServer.Close(), s.requestsCleanup.Close(), s.cacheController.Close())
 }
 
 // NewUDPNameServer creates a UDP DNS client from a URL.
@@ -142,7 +151,9 @@ func (s *ClassicNameServer) HandleResponse(ctx context.Context, packet *udp_prot
 	ipRec, err := parseResponse(payload.Bytes())
 	payload.Release()
 	if err != nil {
-		errors.LogErrorInner(ctx, err, s.Name(), " fail to parse responded DNS udp")
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(ctx, err, s.Name(), " fail to parse responded DNS udp")
+		}
 		return
 	}
 
@@ -155,7 +166,9 @@ func (s *ClassicNameServer) HandleResponse(ctx context.Context, packet *udp_prot
 	}
 	s.Unlock()
 	if !ok {
-		errors.LogErrorInner(ctx, err, s.Name(), " cannot find the pending request")
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(ctx, err, s.Name(), " cannot find the pending request")
+		}
 		return
 	}
 
@@ -175,7 +188,7 @@ func (s *ClassicNameServer) HandleResponse(ctx context.Context, packet *udp_prot
 			newReq.msg = &newMsg
 			s.addPendingRequest(&newReq)
 			b, _ := dns.PackMessage(newReq.msg)
-			s.udpServer.Dispatch(toDnsContext(newReq.ctx, s.address.String()), *s.address, b)
+			s.udpServer.Dispatch(toDnsContext(newReq.ctx, s.addressStr), *s.address, b)
 			return
 		}
 	}
@@ -203,11 +216,15 @@ func (s *ClassicNameServer) getCacheController() *CacheController {
 
 // sendQuery implements CachedNameserver.
 func (s *ClassicNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- error, fqdn string, option dns_feature.IPOption) {
-	errors.LogInfo(ctx, s.Name(), " querying DNS for: ", fqdn)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, s.Name(), " querying DNS for: ", fqdn)
+	}
 
 	reqs, err := buildReqMsgs(fqdn, option, s.newReqID, genEDNS0Options(s.clientIP, 0))
 	if err != nil {
-		errors.LogErrorInner(ctx, err, "failed to build dns query for ", fqdn)
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(ctx, err, "failed to build dns query for ", fqdn)
+		}
 		if noResponseErrCh != nil {
 			if option.IPv4Enable {
 				noResponseErrCh <- err
@@ -227,13 +244,15 @@ func (s *ClassicNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<
 		s.addPendingRequest(udpReq)
 		b, err := dns.PackMessage(req.msg)
 		if err != nil {
-			errors.LogErrorInner(ctx, err, "failed to pack dns query")
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(ctx, err, "failed to pack dns query")
+			}
 			if noResponseErrCh != nil {
 				noResponseErrCh <- err
 			}
 			return
 		}
-		s.udpServer.Dispatch(toDnsContext(ctx, s.address.String()), *s.address, b)
+		s.udpServer.Dispatch(toDnsContext(ctx, s.addressStr), *s.address, b)
 	}
 }
 

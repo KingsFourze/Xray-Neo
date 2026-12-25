@@ -34,6 +34,35 @@ func Record(msg Message) {
 	}
 }
 
+type accessController interface {
+	AccessEnabled() bool
+	DNSEnabled() bool
+}
+
+// AccessEnabled reports whether access logs are being recorded.
+func AccessEnabled() bool {
+	h := logHandler.Load()
+	if h == nil {
+		return false
+	}
+	if ac, ok := (*h).(accessController); ok {
+		return ac.AccessEnabled()
+	}
+	return true
+}
+
+// DNSEnabled reports whether DNS logs are being recorded.
+func DNSEnabled() bool {
+	h := logHandler.Load()
+	if h == nil {
+		return false
+	}
+	if ac, ok := (*h).(accessController); ok {
+		return ac.DNSEnabled()
+	}
+	return true
+}
+
 type SeverityLogger interface {
 	Handler
 	Severity() Severity
@@ -47,6 +76,11 @@ func GetSeverity() Severity {
 	}
 	// log everything by default
 	return Severity_Debug
+}
+
+// Enabled reports whether a message with the given severity would be recorded.
+func Enabled(severity Severity) bool {
+	return GetSeverity() >= severity
 }
 
 var logHandler atomic.Pointer[Handler]

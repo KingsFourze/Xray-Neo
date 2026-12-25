@@ -35,7 +35,9 @@ func (w *ServerWorker) dispatchFlow(ctx context.Context, dest net.Destination, f
 		w.cancel(err)
 		flow.Interrupt()
 		flow.finish(true)
-		errors.LogInfoInner(ctx, err, "failed to dispatch request to ", dest)
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "failed to dispatch request to ", dest)
+		}
 	}
 }
 
@@ -55,16 +57,20 @@ func (w *ServerWorker) handleStatusNew(ctx context.Context, meta *FrameMetadata,
 			ctx = session.ContextWithInbound(ctx, &newInbound)
 		}
 	}
-	errors.LogInfo(ctx, "received request for ", meta.Target)
-	msg := &log.AccessMessage{
-		To:     meta.Target,
-		Status: log.AccessAccepted,
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "received request for ", meta.Target)
 	}
-	if inbound := session.InboundFromContext(ctx); inbound != nil && inbound.Source.IsValid() {
-		msg.From = inbound.Source
-		msg.Email = inbound.User.Email
+	if log.AccessEnabled() {
+		msg := &log.AccessMessage{
+			To:     meta.Target,
+			Status: log.AccessAccepted,
+		}
+		if inbound := session.InboundFromContext(ctx); inbound != nil && inbound.Source.IsValid() {
+			msg.From = inbound.Source
+			msg.Email = inbound.User.Email
+		}
+		ctx = log.ContextWithAccessMessage(ctx, msg)
 	}
-	ctx = log.ContextWithAccessMessage(ctx, msg)
 
 	if network := session.AllowedNetworkFromContext(ctx); network != net.Network_Unknown && meta.Target.Network != network {
 		return errors.New("unexpected network ", meta.Target.Network)

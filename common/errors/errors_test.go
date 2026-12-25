@@ -7,7 +7,46 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	. "github.com/xtls/xray-core/common/errors"
+	"github.com/xtls/xray-core/common/log"
 )
+
+type severityHandler struct {
+	severity log.Severity
+}
+
+func (h *severityHandler) Handle(log.Message) {}
+
+func (h *severityHandler) Severity() log.Severity {
+	return h.severity
+}
+
+func TestLogEnabled(t *testing.T) {
+	log.RegisterHandler(&severityHandler{severity: log.Severity_Error})
+	t.Cleanup(func() {
+		log.RegisterHandler(&severityHandler{severity: log.Severity_Debug})
+	})
+	if !ErrorEnabled() || WarningEnabled() || InfoEnabled() || DebugEnabled() {
+		t.Fatal("error level should enable only error logs")
+	}
+
+	hits := 0
+	expensive := func() string {
+		hits++
+		return "addr"
+	}
+	if InfoEnabled() {
+		LogInfo(nil, expensive())
+	}
+	if hits != 0 {
+		t.Fatalf("disabled info log evaluated arguments: hits=%d", hits)
+	}
+	if ErrorEnabled() {
+		LogError(nil, expensive())
+	}
+	if hits != 1 {
+		t.Fatalf("enabled error log skipped arguments: hits=%d", hits)
+	}
+}
 
 func TestError(t *testing.T) {
 	err := New("TestError")

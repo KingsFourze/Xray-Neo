@@ -49,7 +49,9 @@ func (e *scriptEngine) start(router *Router) error {
 	}
 
 	e.pool = pool
-	errors.LogInfo(router.ctx, "routing script initialized")
+	if errors.InfoEnabled() {
+		errors.LogInfo(router.ctx, "routing script initialized")
+	}
 	return nil
 }
 

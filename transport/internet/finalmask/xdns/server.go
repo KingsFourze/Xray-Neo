@@ -34,6 +34,8 @@ type xdnsServer struct {
 	fragManager *FragManager
 	sendManager *SendManager
 
+	deadline readDeadline
+
 	readCh  chan packet
 	recCh   chan *Rec
 	drCh    chan resp
@@ -143,7 +145,9 @@ func (c *xdnsServer) read(buf []byte, addr net.Addr) {
 			edns0 = 4096
 		}
 	}
-	errors.LogDebug(context.Background(), addr, " edns0 ", edns0, " buf ", len(buf), " ", msg.Questions[0].Type)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), addr, " edns0 ", edns0, " buf ", len(buf), " ", msg.Questions[0].Type)
+	}
 
 	var domain *Domain
 	for i := range c.domains {
@@ -263,7 +267,9 @@ func (c *xdnsServer) recv() {
 			if c.closed() {
 				return
 			}
-			errors.LogErrorInner(context.Background(), err, "recv err")
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(context.Background(), err, "recv err")
+			}
 			return
 		}
 		c.read(buf[:n], addr)
@@ -318,7 +324,9 @@ func (c *xdnsServer) send() {
 			left -= 2 + len(p)
 			if left < 0 {
 				if len(ps) == 0 {
-					errors.LogError(context.Background(), "err size ", len(p))
+					if errors.ErrorEnabled() {
+						errors.LogError(context.Background(), "err size ", len(p))
+					}
 					break
 				}
 				c.sendManager.Stash(rec.clientID, p)
@@ -356,13 +364,13 @@ func (c *xdnsServer) dr() {
 }
 
 func (c *xdnsServer) ReadFrom(p []byte) (n int, addr net.Addr, err error) {
-	packet, ok := <-c.readCh
-	if ok {
-		n = copy(p, packet.p)
-		pool4K.Put(packet.p[:cap(packet.p)])
-		return n, packet.addr, nil
+	pkt, err := c.deadline.read(c.readCh, c.closeCh)
+	if err != nil {
+		return 0, nil, err
 	}
-	return 0, nil, io.ErrClosedPipe
+	n = copy(p, pkt.p)
+	pool4K.Put(pkt.p[:cap(pkt.p)])
+	return n, pkt.addr, nil
 }
 
 func (c *xdnsServer) WriteTo(p []byte, addr net.Addr) (n int, err error) {
@@ -370,7 +378,9 @@ func (c *xdnsServer) WriteTo(p []byte, addr net.Addr) (n int, err error) {
 		return 0, io.ErrClosedPipe
 	}
 	if len(p) == 0 || len(p) > 4096 {
-		errors.LogError(context.Background(), "err size ", len(p))
+		if errors.ErrorEnabled() {
+			errors.LogError(context.Background(), "err size ", len(p))
+		}
 		return 0, errors.New("err size")
 	}
 	c.sendManager.Push(ClientIDFromAddr(addr.(*net.UDPAddr)), p)
@@ -384,12 +394,15 @@ func (c *xdnsServer) Close() error {
 		return nil
 	}
 	close(c.closeCh)
+	c.deadline.stop()
 	_ = c.PacketConn.Close()
 	return nil
 }
 
 func (c *xdnsServer) SetDeadline(t time.Time) error { return errors.New("not support") }
 
-func (c *xdnsServer) SetReadDeadline(t time.Time) error { return errors.New("not support") }
+func (c *xdnsServer) SetReadDeadline(t time.Time) error {
+	return c.deadline.set(t)
+}
 
 func (c *xdnsServer) SetWriteDeadline(t time.Time) error { return errors.New("not support") }

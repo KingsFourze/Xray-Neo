@@ -11,6 +11,8 @@ import (
 	"unsafe"
 
 	"github.com/xtls/xray-core/common/errors"
+	xnet "github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/transport/internet/stat"
 )
 
 const (
@@ -84,7 +86,9 @@ func applyOutboundSocketOptions(network string, address string, fd uintptr, conf
 	if len(config.CustomSockopt) > 0 {
 		for _, custom := range config.CustomSockopt {
 			if custom.System != "" && custom.System != runtime.GOOS {
-				errors.LogDebug(context.Background(), "CustomSockopt system not match: ", "want ", custom.System, " got ", runtime.GOOS)
+				if errors.DebugEnabled() {
+					errors.LogDebug(context.Background(), "CustomSockopt system not match: ", "want ", custom.System, " got ", runtime.GOOS)
+				}
 				continue
 			}
 			// Skip unwanted network type
@@ -145,7 +149,9 @@ func applyInboundSocketOptions(network string, fd uintptr, config *SocketConfig)
 	if len(config.CustomSockopt) > 0 {
 		for _, custom := range config.CustomSockopt {
 			if custom.System != "" && custom.System != runtime.GOOS {
-				errors.LogDebug(context.Background(), "CustomSockopt system not match: ", "want ", custom.System, " got ", runtime.GOOS)
+				if errors.DebugEnabled() {
+					errors.LogDebug(context.Background(), "CustomSockopt system not match: ", "want ", custom.System, " got ", runtime.GOOS)
+				}
 				continue
 			}
 			// Skip unwanted network type
@@ -187,4 +193,17 @@ func setReuseAddr(fd uintptr) error {
 
 func setReusePort(fd uintptr) error {
 	return nil
+}
+
+func GetOriginalDestination(conn stat.Connection) (xnet.Destination, error) {
+	return xnet.Destination{}, nil
+}
+
+func RetrieveOriginalDest(oob []byte) xnet.Destination {
+	return xnet.Destination{}
+}
+
+func ReadUDPMsg(conn *xnet.UDPConn, payload []byte, oob []byte) (int, int, int, *xnet.UDPAddr, error) {
+	nBytes, addr, err := conn.ReadFromUDP(payload)
+	return nBytes, 0, 0, addr, err
 }

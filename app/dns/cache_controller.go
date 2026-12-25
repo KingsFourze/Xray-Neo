@@ -57,6 +57,11 @@ func NewCacheController(name string, disableCache bool, serveStale bool, serveEx
 	return c
 }
 
+// Close implements common.Closable.
+func (c *CacheController) Close() error {
+	return c.cacheCleanup.Close()
+}
+
 // CacheCleanup clears expired items from cache
 func (c *CacheController) CacheCleanup() error {
 	expiredKeys, err := c.collectExpiredKeys()
@@ -142,12 +147,14 @@ func (c *CacheController) writeAndShrink(expiredKeys []string) {
 
 	if lenAfter == 0 {
 		if c.highWatermark >= minSizeForEmptyRebuild {
-			errors.LogDebug(
-				context.Background(), c.name,
-				" rebuilding empty cache map to reclaim memory.",
-				" size_before_cleanup=", lenBefore,
-				" peak_size_before_rebuild=", c.highWatermark,
-			)
+			if errors.DebugEnabled() {
+				errors.LogDebug(
+					context.Background(), c.name,
+					" rebuilding empty cache map to reclaim memory.",
+					" size_before_cleanup=", lenBefore,
+					" peak_size_before_rebuild=", c.highWatermark,
+				)
+			}
 
 			c.ips = make(map[string]*record)
 			c.highWatermark = 0
@@ -157,13 +164,15 @@ func (c *CacheController) writeAndShrink(expiredKeys []string) {
 
 	if reductionFromPeak := c.highWatermark - lenAfter; reductionFromPeak > shrinkAbsoluteThreshold &&
 		float64(reductionFromPeak) > float64(c.highWatermark)*shrinkRatioThreshold {
-		errors.LogDebug(
-			context.Background(), c.name,
-			" shrinking cache map to reclaim memory.",
-			" new_size=", lenAfter,
-			" peak_size_before_shrink=", c.highWatermark,
-			" reduction_since_peak=", reductionFromPeak,
-		)
+		if errors.DebugEnabled() {
+			errors.LogDebug(
+				context.Background(), c.name,
+				" shrinking cache map to reclaim memory.",
+				" new_size=", lenAfter,
+				" peak_size_before_shrink=", c.highWatermark,
+				" reduction_since_peak=", reductionFromPeak,
+			)
+		}
 
 		c.dirtyips = c.ips
 		c.ips = make(map[string]*record, int(float64(lenAfter)*1.1))
@@ -180,7 +189,9 @@ type migrationEntry struct {
 func (c *CacheController) migrate() {
 	defer func() {
 		if r := recover(); r != nil {
-			errors.LogError(context.Background(), c.name, " panic during cache migration: ", r)
+			if errors.ErrorEnabled() {
+				errors.LogError(context.Background(), c.name, " panic during cache migration: ", r)
+			}
 			c.Lock()
 			c.dirtyips = nil
 			// c.ips = make(map[string]*record)
@@ -198,7 +209,9 @@ func (c *CacheController) migrate() {
 		return
 	}
 
-	errors.LogDebug(context.Background(), c.name, " starting background cache migration for ", len(dirtyips), " items")
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), c.name, " starting background cache migration for ", len(dirtyips), " items")
+	}
 
 	batch := make([]migrationEntry, 0, migrationBatchSize)
 	for domain, recD := range dirtyips {
@@ -218,7 +231,9 @@ func (c *CacheController) migrate() {
 	c.dirtyips = nil
 	c.Unlock()
 
-	errors.LogDebug(context.Background(), c.name, " cache migration completed")
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), c.name, " cache migration completed")
+	}
 }
 
 func (c *CacheController) flush(batch []migrationEntry) {
@@ -256,7 +271,9 @@ func (c *CacheController) updateRecord(req *dnsRequest, rep *IPRecord) {
 	}
 
 	if c.disableCache {
-		errors.LogInfo(context.Background(), c.name, " got answer: ", req.domain, " ", req.reqType, " -> ", rep.IP, ", rtt: ", rtt)
+		if errors.InfoEnabled() {
+			errors.LogInfo(context.Background(), c.name, " got answer: ", req.domain, " ", req.reqType, " -> ", rep.IP, ", rtt: ", rtt)
+		}
 		return
 	}
 
@@ -304,7 +321,9 @@ func (c *CacheController) updateRecord(req *dnsRequest, rep *IPRecord) {
 		}
 	}
 
-	errors.LogInfo(context.Background(), c.name, " got answer: ", req.domain, " ", req.reqType, " -> ", rep.IP, ", rtt: ", rtt, ", lock: ", lockWait)
+	if errors.InfoEnabled() {
+		errors.LogInfo(context.Background(), c.name, " got answer: ", req.domain, " ", req.reqType, " -> ", rep.IP, ", rtt: ", rtt, ", lock: ", lockWait)
+	}
 
 	if !c.serveStale || c.serveExpiredTTL != 0 {
 		common.Must(c.cacheCleanup.Start())

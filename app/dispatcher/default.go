@@ -47,7 +47,7 @@ func (r *cachedReader) Cache(b *buf.Buffer, deadline time.Duration) error {
 		r.cache, _ = buf.MergeMulti(r.cache, mb)
 	}
 	b.Clear()
-	rawBytes := b.Extend(min(r.cache.Len(), b.Cap()))
+	rawBytes := b.ExtendForRead(min(r.cache.Len(), b.Cap()))
 	n := r.cache.Copy(rawBytes)
 	b.Resize(0, int32(n))
 	r.Unlock()
@@ -83,6 +83,16 @@ func (r *cachedReader) ReadMultiBufferTimeout(timeout time.Duration) (buf.MultiB
 	}
 
 	return r.reader.ReadMultiBufferTimeout(timeout)
+}
+
+func (r *cachedReader) HeldBytes() int32 {
+	r.Lock()
+	defer r.Unlock()
+	return r.cache.Len()
+}
+
+func (r *cachedReader) UnwrapReader() buf.Reader {
+	return r.reader
 }
 
 func (r *cachedReader) Interrupt() {
@@ -236,7 +246,9 @@ func (d *DefaultDispatcher) shouldOverride(ctx context.Context, result SniffResu
 		}
 		if fkr0, ok := d.fdns.(dns.FakeDNSEngineRev0); ok && protocolString != "bittorrent" && p == "fakedns" &&
 			fkr0.IsIPInIPPool(destination.Address) {
-			errors.LogInfo(ctx, "Using sniffer ", protocolString, " since the fake DNS missed")
+			if errors.InfoEnabled() {
+				errors.LogInfo(ctx, "Using sniffer ", protocolString, " since the fake DNS missed")
+			}
 			return true
 		}
 		if resultSubset, ok := result.(SnifferIsProtoSubsetOf); ok {
@@ -284,7 +296,9 @@ func (d *DefaultDispatcher) Dispatch(ctx context.Context, destination net.Destin
 			}
 			if err == nil && d.shouldOverride(ctx, result, sniffingRequest, destination) {
 				domain := result.Domain()
-				errors.LogInfo(ctx, "sniffed domain: ", domain)
+				if errors.InfoEnabled() {
+					errors.LogInfo(ctx, "sniffed domain: ", domain)
+				}
 				destination.Address = net.ParseAddress(domain)
 				protocol := result.Protocol()
 				if resComp, ok := result.(SnifferResultComposite); ok {
@@ -339,7 +353,9 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
 		}
 		if err == nil && d.shouldOverride(ctx, result, sniffingRequest, destination) {
 			domain := result.Domain()
-			errors.LogInfo(ctx, "sniffed domain: ", domain)
+			if errors.InfoEnabled() {
+				errors.LogInfo(ctx, "sniffed domain: ", domain)
+			}
 			destination.Address = net.ParseAddress(domain)
 			protocol := result.Protocol()
 			if resComp, ok := result.(SnifferResultComposite); ok {
@@ -365,7 +381,7 @@ func (d *DefaultDispatcher) sniff(ctx context.Context, cReader *cachedReader, me
 	payload := buf.NewWithSize(32767)
 	defer payload.Release()
 
-	sniffer := NewSniffer(ctx, d.fdns)
+	sniffer := NewSniffer(d.fdns)
 
 	metaresult, metadataErr := sniffer.SniffMetadata(ctx)
 
@@ -430,10 +446,14 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 		ctx = session.SetForcedOutboundTagToContext(ctx, "")
 		if h := d.ohm.GetHandler(forcedOutboundTag); h != nil {
 			isPickRoute = 1
-			errors.LogInfo(ctx, "taking platform initialized detour [", forcedOutboundTag, "] for [", destination, "]")
+			if errors.InfoEnabled() {
+				errors.LogInfo(ctx, "taking platform initialized detour [", forcedOutboundTag, "] for [", destination, "]")
+			}
 			handler = h
 		} else {
-			errors.LogError(ctx, "non existing tag for platform initialized detour: ", forcedOutboundTag)
+			if errors.ErrorEnabled() {
+				errors.LogError(ctx, "non existing tag for platform initialized detour: ", forcedOutboundTag)
+			}
 			common.Close(link.Writer)
 			common.Interrupt(link.Reader)
 			return
@@ -444,22 +464,32 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 			if h := d.ohm.GetHandler(outTag); h != nil {
 				isPickRoute = 2
 				if route.GetRuleTag() == "" {
-					errors.LogInfo(ctx, "taking detour [", outTag, "] for [", destination, "]")
+					if errors.InfoEnabled() {
+						errors.LogInfo(ctx, "taking detour [", outTag, "] for [", destination, "]")
+					}
 				} else {
-					errors.LogInfo(ctx, "Hit route rule: [", route.GetRuleTag(), "] so taking detour [", outTag, "] for [", destination, "]")
+					if errors.InfoEnabled() {
+						errors.LogInfo(ctx, "Hit route rule: [", route.GetRuleTag(), "] so taking detour [", outTag, "] for [", destination, "]")
+					}
 				}
 				handler = h
 			} else {
-				errors.LogWarning(ctx, "non existing outTag: ", outTag)
+				if errors.WarningEnabled() {
+					errors.LogWarning(ctx, "non existing outTag: ", outTag)
+				}
 				common.Close(link.Writer)
 				common.Interrupt(link.Reader)
 				return // DO NOT CHANGE: the traffic shouldn't be processed by default outbound if the specified outbound tag doesn't exist (yet), e.g., VLESS Reverse Proxy
 			}
 		} else {
 			if err != common.ErrNoClue {
-				errors.LogErrorInner(ctx, err, "failed to pick route for ", destination)
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to pick route for ", destination)
+				}
 			}
-			errors.LogInfo(ctx, "default route for ", destination)
+			if errors.InfoEnabled() {
+				errors.LogInfo(ctx, "default route for ", destination)
+			}
 		}
 	}
 
@@ -468,7 +498,9 @@ func (d *DefaultDispatcher) routedDispatch(ctx context.Context, link *buf.Link, 
 	}
 
 	if handler == nil {
-		errors.LogInfo(ctx, "default outbound handler not exist")
+		if errors.InfoEnabled() {
+			errors.LogInfo(ctx, "default outbound handler not exist")
+		}
 		common.Close(link.Writer)
 		common.Interrupt(link.Reader)
 		return

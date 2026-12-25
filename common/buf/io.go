@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"sync"
 	"syscall"
 	"time"
 
@@ -28,51 +29,97 @@ type TimeoutReader interface {
 	ReadMultiBufferTimeout(time.Duration) (MultiBuffer, error)
 }
 
+// HeldBuffer is a reader that may already own bytes taken from the underlying connection.
+type HeldBuffer interface {
+	HeldBytes() int32
+}
+
+// UnwrapReader exposes the next reader in a wrapper chain.
+type UnwrapReader interface {
+	UnwrapReader() Reader
+}
+
 type TimeoutWrapperReader struct {
 	Reader
 	stats.Counter
+	sync.Mutex
 	mb   MultiBuffer
 	err  error
 	done chan struct{}
 }
 
-func (r *TimeoutWrapperReader) ReadMultiBuffer() (MultiBuffer, error) {
+func (r *TimeoutWrapperReader) HeldBytes() int32 {
+	r.Lock()
+	defer r.Unlock()
 	if r.done != nil {
-		<-r.done
-		r.done = nil
-		if r.Counter != nil {
-			r.Counter.Add(int64(r.mb.Len()))
-		}
-		return r.mb, r.err
+		return 1
 	}
-	r.mb, r.err = r.Reader.ReadMultiBuffer()
+	return r.mb.Len()
+}
+
+func (r *TimeoutWrapperReader) UnwrapReader() Reader {
+	return r.Reader
+}
+
+func (r *TimeoutWrapperReader) takeBufferedLocked() (MultiBuffer, error) {
+	mb, err := r.mb, r.err
+	r.mb, r.err = nil, nil
 	if r.Counter != nil {
-		r.Counter.Add(int64(r.mb.Len()))
+		r.Counter.Add(int64(mb.Len()))
 	}
-	return r.mb, r.err
+	return mb, err
+}
+
+func (r *TimeoutWrapperReader) ReadMultiBuffer() (MultiBuffer, error) {
+	r.Lock()
+	done := r.done
+	r.Unlock()
+	if done != nil {
+		<-done
+		r.Lock()
+		r.done = nil
+		mb, err := r.takeBufferedLocked()
+		r.Unlock()
+		return mb, err
+	}
+	mb, err := r.Reader.ReadMultiBuffer()
+	if r.Counter != nil {
+		r.Counter.Add(int64(mb.Len()))
+	}
+	return mb, err
 }
 
 func (r *TimeoutWrapperReader) ReadMultiBufferTimeout(duration time.Duration) (MultiBuffer, error) {
+	r.Lock()
 	if r.done == nil {
 		r.done = make(chan struct{})
+		done := r.done
+		r.Unlock()
 		go func() {
-			r.mb, r.err = r.Reader.ReadMultiBuffer()
-			close(r.done)
+			mb, err := r.Reader.ReadMultiBuffer()
+			r.Lock()
+			r.mb, r.err = mb, err
+			r.Unlock()
+			close(done)
 		}()
+	} else {
+		r.Unlock()
 	}
-	timeout := make(chan struct{})
-	go func() {
-		time.Sleep(duration)
-		close(timeout)
-	}()
+	r.Lock()
+	done := r.done
+	r.Unlock()
+	// Stop the timer as soon as the read completes so a long timeout does not
+	// leave it pending.
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
 	select {
-	case <-r.done:
+	case <-done:
+		r.Lock()
 		r.done = nil
-		if r.Counter != nil {
-			r.Counter.Add(int64(r.mb.Len()))
-		}
-		return r.mb, r.err
-	case <-timeout:
+		mb, err := r.takeBufferedLocked()
+		r.Unlock()
+		return mb, err
+	case <-timer.C:
 		return nil, ErrReadTimeout
 	}
 }
@@ -126,7 +173,9 @@ func NewReader(reader io.Reader) Reader {
 		if sc, ok := reader.(syscall.Conn); ok {
 			rawConn, err := sc.SyscallConn()
 			if err != nil {
-				errors.LogInfoInner(context.Background(), err, "failed to get sysconn")
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(context.Background(), err, "failed to get sysconn")
+				}
 			} else {
 				var counter stats.Counter
 

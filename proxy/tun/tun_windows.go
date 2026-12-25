@@ -183,7 +183,9 @@ func (t *WindowsTun) Start() (err error) {
 		if family != windows.AF_INET6 || !off6 {
 			return false
 		}
-		errors.LogErrorInner(context.Background(), err, "[tun] ignored, as DisabledComponents turns IPv6 off")
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(context.Background(), err, "[tun] ignored, as DisabledComponents turns IPv6 off")
+		}
 		return true
 	}
 
@@ -194,7 +196,9 @@ startOver:
 		if retryTimes > 15 {
 			return windows.ERROR_NOT_FOUND
 		}
-		errors.LogErrorInner(context.Background(), firstErr, "Interface configuration failed, retrying attempt ", retryTimes, "/15")
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(context.Background(), firstErr, "Interface configuration failed, retrying attempt ", retryTimes, "/15")
+		}
 		time.Sleep(time.Second)
 	}
 	retryTimes++
@@ -300,7 +304,9 @@ startOver:
 	// with them, through dynamic DNS updates. Best effort.
 	if address4 || address6 {
 		if err := disableDNSRegistration(t.luid, dns); err != nil {
-			errors.LogDebugInner(context.Background(), err, "[tun] unable to disable DNS registration")
+			if errors.DebugEnabled() {
+				errors.LogDebugInner(context.Background(), err, "[tun] unable to disable DNS registration")
+			}
 		}
 	}
 
@@ -324,7 +330,9 @@ startOver:
 		dnsClient := func(l leak) bool { return l.name == "windnsclient" }
 		if slices.ContainsFunc(block, dnsClient) && !dnsClientUsesAnyPort() {
 			block = slices.DeleteFunc(block, dnsClient)
-			errors.LogInfo(context.Background(), "[tun] windnsclient skipped: before Windows 11 and Server 2022, the DNS Client service only queries port 53")
+			if errors.InfoEnabled() {
+				errors.LogInfo(context.Background(), "[tun] windnsclient skipped: before Windows 11 and Server 2022, the DNS Client service only queries port 53")
+			}
 		}
 		if block.systemDNS() && len(dns) == 0 {
 			return errors.New("keeping the system's DNS inside the TUN needs dns to be set")
@@ -335,13 +343,17 @@ startOver:
 			// Rather no TUN than a leaking one.
 			return errors.New("unable to block ", blocked, " outside the TUN (remove autoSystemWfpBlockLeak to run without)").Base(err)
 		}
-		errors.LogInfo(context.Background(), "[tun] blocked outside the TUN: ", blocked)
+		if errors.InfoEnabled() {
+			errors.LogInfo(context.Background(), "[tun] blocked outside the TUN: ", blocked)
+		}
 		covered := slices.Clone(addresses)
 		for _, route := range routesData {
 			covered = append(covered, route.Destination)
 		}
 		for _, server := range dnsOutsideTUN(dns, covered, block) {
-			errors.LogWarning(context.Background(), "[tun] DNS server ", server, " is in neither gateway nor autoSystemRoutingTable, so queries to it cannot go through the TUN and are blocked")
+			if errors.WarningEnabled() {
+				errors.LogWarning(context.Background(), "[tun] DNS server ", server, " is in neither gateway nor autoSystemRoutingTable, so queries to it cannot go through the TUN and are blocked")
+			}
 		}
 		// With updater, the dialer controllers bind Xray's own sockets to the
 		// physical interface.
@@ -351,7 +363,9 @@ startOver:
 	}
 	if len(dns) > 0 || route4 || route6 {
 		if err := flushDNSCache(); err != nil {
-			errors.LogInfoInner(context.Background(), err, "[tun] unable to flush DNS cache")
+			if errors.InfoEnabled() {
+				errors.LogInfoInner(context.Background(), err, "[tun] unable to flush DNS cache")
+			}
 		}
 	}
 
@@ -766,18 +780,24 @@ func (g *outboundGuard) check() {
 			continue
 		}
 		if err := setWeakHostSend(row, false); err != nil {
-			errors.LogWarningInner(context.Background(), err, "[tun] unable to turn weak host send off for ", familyName(family), " on ", name)
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(context.Background(), err, "[tun] unable to turn weak host send off for ", familyName(family), " on ", name)
+			}
 			continue
 		}
 		if !slices.Contains(g.turnedOff, family) {
 			g.turnedOff = append(g.turnedOff, family)
-			errors.LogInfo(context.Background(), "[tun] weak host send turned off for ", familyName(family), " on ", name, " while the TUN runs, as Windows would ignore autoOutboundsInterface")
+			if errors.InfoEnabled() {
+				errors.LogInfo(context.Background(), "[tun] weak host send turned off for ", familyName(family), " on ", name, " while the TUN runs, as Windows would ignore autoOutboundsInterface")
+			}
 		}
 	}
 	wasOn := g.forwarding
 	g.forwarding = len(forwarding) > 0
 	if g.forwarding && !wasOn {
-		errors.LogWarning(context.Background(), "[tun] forwarding is on for ", strings.Join(forwarding, " and "), " on ", name, " (Mobile Hotspot and Internet Connection Sharing turn it on), so Windows ignores autoOutboundsInterface there, and Xray's own connections go into the TUN and stall: turn the hotspot off, or have it share the TUN instead of ", name)
+		if errors.WarningEnabled() {
+			errors.LogWarning(context.Background(), "[tun] forwarding is on for ", strings.Join(forwarding, " and "), " on ", name, " (Mobile Hotspot and Internet Connection Sharing turn it on), so Windows ignores autoOutboundsInterface there, and Xray's own connections go into the TUN and stall: turn the hotspot off, or have it share the TUN instead of ", name)
+		}
 	}
 }
 
@@ -796,7 +816,9 @@ func (g *outboundGuard) restoreLocked() {
 			err = setWeakHostSend(row, true)
 		}
 		if err != nil {
-			errors.LogWarningInner(context.Background(), err, "[tun] unable to turn weak host send on again for ", familyName(family), " on ", g.name)
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(context.Background(), err, "[tun] unable to turn weak host send on again for ", familyName(family), " on ", g.name)
+			}
 		}
 	}
 	g.turnedOff = nil

@@ -28,6 +28,11 @@ type TCPNameServer struct {
 	clientIP        net.IP
 }
 
+// Close implements common.Closable.
+func (s *TCPNameServer) Close() error {
+	return s.cacheController.Close()
+}
+
 // NewTCPNameServer creates DNS over TCP server object for remote resolving.
 func NewTCPNameServer(
 	url *url.URL,
@@ -40,8 +45,9 @@ func NewTCPNameServer(
 		return nil, err
 	}
 
+	destStr := s.destination.String()
 	s.dial = func(ctx context.Context) (net.Conn, error) {
-		link, err := dispatcher.Dispatch(toDnsContext(ctx, s.destination.String()), *s.destination)
+		link, err := dispatcher.Dispatch(toDnsContext(ctx, destStr), *s.destination)
 		if err != nil {
 			return nil, err
 		}
@@ -52,7 +58,9 @@ func NewTCPNameServer(
 		), nil
 	}
 
-	errors.LogInfo(context.Background(), "DNS: created TCP client initialized for ", url.String())
+	if errors.InfoEnabled() {
+		errors.LogInfo(context.Background(), "DNS: created TCP client initialized for ", url.String())
+	}
 	return s, nil
 }
 
@@ -67,7 +75,9 @@ func NewTCPLocalNameServer(url *url.URL, disableCache bool, serveStale bool, ser
 		return internet.DialSystem(ctx, *s.destination, nil)
 	}
 
-	errors.LogInfo(context.Background(), "DNS: created Local TCP client initialized for ", url.String())
+	if errors.InfoEnabled() {
+		errors.LogInfo(context.Background(), "DNS: created Local TCP client initialized for ", url.String())
+	}
 	return s, nil
 }
 
@@ -111,11 +121,15 @@ func (s *TCPNameServer) getCacheController() *CacheController {
 
 // sendQuery implements CachedNameserver.
 func (s *TCPNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- error, fqdn string, option dns_feature.IPOption) {
-	errors.LogInfo(ctx, s.Name(), " querying DNS for: ", fqdn)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, s.Name(), " querying DNS for: ", fqdn)
+	}
 
 	reqs, err := buildReqMsgs(fqdn, option, s.newReqID, genEDNS0Options(s.clientIP, 0))
 	if err != nil {
-		errors.LogErrorInner(ctx, err, "failed to build dns query for ", fqdn)
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(ctx, err, "failed to build dns query for ", fqdn)
+		}
 		if noResponseErrCh != nil {
 			if option.IPv4Enable {
 				noResponseErrCh <- err
@@ -153,7 +167,9 @@ func (s *TCPNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
 
 			b, err := dns.PackMessage(r.msg)
 			if err != nil {
-				errors.LogErrorInner(ctx, err, "failed to pack dns query")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to pack dns query")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -162,7 +178,9 @@ func (s *TCPNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
 
 			conn, err := s.dial(dnsCtx)
 			if err != nil {
-				errors.LogErrorInner(ctx, err, "failed to dial namesever")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to dial namesever")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -172,7 +190,9 @@ func (s *TCPNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
 			dnsReqBuf := buf.New()
 			err = binary.Write(dnsReqBuf, binary.BigEndian, uint16(b.Len()))
 			if err != nil {
-				errors.LogErrorInner(ctx, err, "binary write failed")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "binary write failed")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -180,7 +200,9 @@ func (s *TCPNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
 			}
 			_, err = dnsReqBuf.Write(b.Bytes())
 			if err != nil {
-				errors.LogErrorInner(ctx, err, "buffer write failed")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "buffer write failed")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -190,7 +212,9 @@ func (s *TCPNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
 
 			_, err = conn.Write(dnsReqBuf.Bytes())
 			if err != nil {
-				errors.LogErrorInner(ctx, err, "failed to send query")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to send query")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -202,7 +226,9 @@ func (s *TCPNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
 			defer respBuf.Release()
 			n, err := respBuf.ReadFullFrom(conn, 2)
 			if err != nil && n == 0 {
-				errors.LogErrorInner(ctx, err, "failed to read response length")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to read response length")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -211,7 +237,9 @@ func (s *TCPNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
 			var length uint16
 			err = binary.Read(bytes.NewReader(respBuf.Bytes()), binary.BigEndian, &length)
 			if err != nil {
-				errors.LogErrorInner(ctx, err, "failed to parse response length")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to parse response length")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -220,7 +248,9 @@ func (s *TCPNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
 			respBuf.Clear()
 			n, err = respBuf.ReadFullFrom(conn, int32(length))
 			if err != nil && n == 0 {
-				errors.LogErrorInner(ctx, err, "failed to read response length")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to read response length")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}
@@ -229,7 +259,9 @@ func (s *TCPNameServer) sendQuery(ctx context.Context, noResponseErrCh chan<- er
 
 			rec, err := parseResponse(respBuf.Bytes())
 			if err != nil {
-				errors.LogErrorInner(ctx, err, "failed to parse DNS over TCP response")
+				if errors.ErrorEnabled() {
+					errors.LogErrorInner(ctx, err, "failed to parse DNS over TCP response")
+				}
 				if noResponseErrCh != nil {
 					noResponseErrCh <- err
 				}

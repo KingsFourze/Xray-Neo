@@ -210,7 +210,9 @@ L:
 		ah, err := parser.AnswerHeader()
 		if err != nil {
 			if err != dnsmessage.ErrSectionDone {
-				errors.LogInfoInner(context.Background(), err, "failed to parse answer section for domain: ", ah.Name.String())
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(context.Background(), err, "failed to parse answer section for domain: ", ah.Name.String())
+				}
 			}
 			break
 		}
@@ -228,14 +230,18 @@ L:
 		case dnsmessage.TypeA:
 			ans, err := parser.AResource()
 			if err != nil {
-				errors.LogInfoInner(context.Background(), err, "failed to parse A record for domain: ", ah.Name)
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(context.Background(), err, "failed to parse A record for domain: ", ah.Name)
+				}
 				break L
 			}
 			ipRecord.IP = append(ipRecord.IP, net.IPAddress(ans.A[:]).IP())
 		case dnsmessage.TypeAAAA:
 			ans, err := parser.AAAAResource()
 			if err != nil {
-				errors.LogInfoInner(context.Background(), err, "failed to parse AAAA record for domain: ", ah.Name)
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(context.Background(), err, "failed to parse AAAA record for domain: ", ah.Name)
+				}
 				break L
 			}
 			newIP := net.IPAddress(ans.AAAA[:]).IP()
@@ -244,7 +250,9 @@ L:
 			}
 		default:
 			if err := parser.SkipAnswer(); err != nil {
-				errors.LogInfoInner(context.Background(), err, "failed to skip answer")
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(context.Background(), err, "failed to skip answer")
+				}
 				break L
 			}
 			continue
@@ -254,18 +262,23 @@ L:
 	return ipRecord, nil
 }
 
-// toDnsContext create a new background context with parent inbound, session and dns log
+// Shared DNS links outlive individual queries but retain their routing metadata.
 func toDnsContext(ctx context.Context, addr string) context.Context {
-	dnsCtx := session.DetachedContext(ctx)
+	dnsCtx := context.Background()
+	if server, ok := ctx.Value(dnsKey{}).(*DNS); ok {
+		dnsCtx = server.ctx
+	}
 	if inbound := session.InboundFromContext(ctx); inbound != nil {
 		dnsCtx = session.ContextWithInbound(dnsCtx, inbound)
 	}
 	dnsCtx = session.ContextWithContent(dnsCtx, session.ContentFromContext(ctx))
-	dnsCtx = log.ContextWithAccessMessage(dnsCtx, &log.AccessMessage{
-		From:   "DNS",
-		To:     addr,
-		Status: log.AccessAccepted,
-		Reason: "",
-	})
+	if log.AccessEnabled() {
+		dnsCtx = log.ContextWithAccessMessage(dnsCtx, &log.AccessMessage{
+			From:   "DNS",
+			To:     addr,
+			Status: log.AccessAccepted,
+			Reason: "",
+		})
+	}
 	return dnsCtx
 }

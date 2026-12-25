@@ -18,37 +18,62 @@ type CachedNameserver interface {
 	sendQuery(ctx context.Context, noResponseErrCh chan<- error, fqdn string, option dns.IPOption)
 }
 
+func lookupCache(ctx context.Context, s CachedNameserver, fqdn string, option dns.IPOption) ([]net.IP, uint32, error, bool) {
+	cache := s.getCacheController()
+	if cache.disableCache {
+		if errors.DebugEnabled() {
+			errors.LogDebug(ctx, "DNS cache is disabled. Querying IP for ", fqdn, " at ", cache.name)
+		}
+		return nil, 0, nil, false
+	}
+	if rec := cache.findRecords(fqdn); rec != nil {
+		ips, ttl, err := merge(option, rec.A, rec.AAAA)
+		if !go_errors.Is(err, errRecordNotFound) {
+			if ttl > 0 {
+				if errors.DebugEnabled() {
+					errors.LogDebugInner(ctx, err, cache.name, " cache HIT ", fqdn, " -> ", ips)
+				}
+				if log.DNSEnabled() {
+					log.Record(&log.DNSLog{Server: cache.name, Domain: fqdn, Result: ips, Status: log.DNSCacheHit, Elapsed: 0, Error: err})
+				}
+				return ips, uint32(ttl), err, true
+			}
+			if cache.serveStale && (cache.serveExpiredTTL == 0 || cache.serveExpiredTTL < ttl) {
+				if errors.DebugEnabled() {
+					errors.LogDebugInner(ctx, err, cache.name, " cache OPTIMISTE ", fqdn, " -> ", ips)
+				}
+				if log.DNSEnabled() {
+					log.Record(&log.DNSLog{Server: cache.name, Domain: fqdn, Result: ips, Status: log.DNSCacheOptimiste, Elapsed: 0, Error: err})
+				}
+				go pull(ctx, s, fqdn, option)
+				return ips, 1, err, true
+			}
+		}
+	}
+	return nil, 0, nil, false
+}
+
 // queryIP is called from dns.Server->queryIPTimeout
 func queryIP(ctx context.Context, s CachedNameserver, domain string, option dns.IPOption) ([]net.IP, uint32, error) {
 	fqdn := Fqdn(domain)
-
-	cache := s.getCacheController()
-	if !cache.disableCache {
-		if rec := cache.findRecords(fqdn); rec != nil {
-			ips, ttl, err := merge(option, rec.A, rec.AAAA)
-			if !go_errors.Is(err, errRecordNotFound) {
-				if ttl > 0 {
-					errors.LogDebugInner(ctx, err, cache.name, " cache HIT ", fqdn, " -> ", ips)
-					log.Record(&log.DNSLog{Server: cache.name, Domain: fqdn, Result: ips, Status: log.DNSCacheHit, Elapsed: 0, Error: err})
-					return ips, uint32(ttl), err
-				}
-				if cache.serveStale && (cache.serveExpiredTTL == 0 || cache.serveExpiredTTL < ttl) {
-					errors.LogDebugInner(ctx, err, cache.name, " cache OPTIMISTE ", fqdn, " -> ", ips)
-					log.Record(&log.DNSLog{Server: cache.name, Domain: fqdn, Result: ips, Status: log.DNSCacheOptimiste, Elapsed: 0, Error: err})
-					go pull(ctx, s, fqdn, option)
-					return ips, 1, err
-				}
-			}
-		}
-	} else {
-		errors.LogDebug(ctx, "DNS cache is disabled. Querying IP for ", fqdn, " at ", cache.name)
+	if ips, ttl, err, hit := lookupCache(ctx, s, fqdn, option); hit {
+		return ips, ttl, err
 	}
-
+	if timeout := clientTimeout(ctx); timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
 	return fetch(ctx, s, fqdn, option)
 }
 
 func pull(ctx context.Context, s CachedNameserver, fqdn string, option dns.IPOption) {
-	nctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+	// Refresh independently of the expired query, within the DNS server lifetime.
+	root := context.WithoutCancel(ctx)
+	if _, ok := ctx.Value(dnsKey{}).(*DNS); ok {
+		root = toDnsContext(ctx, s.getCacheController().name)
+	}
+	nctx, cancel := context.WithTimeout(root, 8*time.Second)
 	defer cancel()
 
 	fetch(nctx, s, fqdn, option)
@@ -65,12 +90,23 @@ func fetch(ctx context.Context, s CachedNameserver, fqdn string, option dns.IPOp
 		key = key + "6"
 	}
 
-	v, _, _ := s.getCacheController().requestGroup.Do(key, func() (any, error) {
-		return doFetch(ctx, s, fqdn, option), nil
+	// Shared singleflight lookup runs within the DNS server lifecycle and its own timeout
+	// so canceling one caller does not abort the query for other concurrent waiters.
+	ch := s.getCacheController().requestGroup.DoChan(key, func() (any, error) {
+		sharedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+		defer cancel()
+		if server, ok := ctx.Value(dnsKey{}).(*DNS); ok {
+			defer context.AfterFunc(server.ctx, cancel)()
+		}
+		return doFetch(sharedCtx, s, fqdn, option), nil
 	})
-	ret := v.(result)
-
-	return ret.ips, ret.ttl, ret.error
+	select {
+	case <-ctx.Done():
+		return nil, 0, ctx.Err()
+	case res := <-ch:
+		ret := res.Val.(result)
+		return ret.ips, ret.ttl, ret.error
+	}
 }
 
 type result struct {
@@ -123,51 +159,61 @@ func doFetch(ctx context.Context, s CachedNameserver, fqdn string, option dns.IP
 		rTTL = 1
 	}
 
-	log.Record(&log.DNSLog{Server: s.getCacheController().name, Domain: fqdn, Result: ips, Status: log.DNSQueried, Elapsed: time.Since(start), Error: err})
+	if log.DNSEnabled() {
+		log.Record(&log.DNSLog{Server: s.getCacheController().name, Domain: fqdn, Result: ips, Status: log.DNSQueried, Elapsed: time.Since(start), Error: err})
+	}
 	return result{ips, rTTL, err}
 }
 
 func merge(option dns.IPOption, rec4 *IPRecord, rec6 *IPRecord, errs ...error) ([]net.IP, int32, error) {
-	var allIPs []net.IP
 	var rTTL int32 = dns.DefaultTTL
 
 	mergeReq := option.IPv4Enable && option.IPv6Enable
 
+	var ips4, ips6 []net.IP
+	var ttl4, ttl6 int32
+	var err4, err6 error
 	if option.IPv4Enable {
-		ips, ttl, err := rec4.getIPs() // it's safe
-		if !mergeReq || go_errors.Is(err, errRecordNotFound) {
-			return ips, ttl, err
-		}
-		if ttl < rTTL {
-			rTTL = ttl
-		}
-		if len(ips) > 0 {
-			allIPs = append(allIPs, ips...)
-		} else {
-			errs = append(errs, err)
-		}
+		ips4, ttl4, err4 = rec4.getIPs() // it's safe
+	}
+	if option.IPv6Enable {
+		ips6, ttl6, err6 = rec6.getIPs()
 	}
 
-	if option.IPv6Enable {
-		ips, ttl, err := rec6.getIPs() // it's safe
-		if !mergeReq || go_errors.Is(err, errRecordNotFound) {
-			return ips, ttl, err
+	if option.IPv4Enable && (!mergeReq || go_errors.Is(err4, errRecordNotFound)) {
+		return ips4, ttl4, err4
+	}
+	if option.IPv6Enable && (!mergeReq || go_errors.Is(err6, errRecordNotFound)) {
+		return ips6, ttl6, err6
+	}
+
+	var allIPs []net.IP
+	if mergeReq {
+		allIPs = make([]net.IP, 0, len(ips4)+len(ips6))
+	}
+	if option.IPv4Enable {
+		if ttl4 < rTTL {
+			rTTL = ttl4
 		}
-		if ttl < rTTL {
-			rTTL = ttl
-		}
-		if len(ips) > 0 {
-			allIPs = append(allIPs, ips...)
+		if len(ips4) > 0 {
+			allIPs = append(allIPs, ips4...)
 		} else {
-			errs = append(errs, err)
+			errs = append(errs, err4)
+		}
+	}
+	if option.IPv6Enable {
+		if ttl6 < rTTL {
+			rTTL = ttl6
+		}
+		if len(ips6) > 0 {
+			allIPs = append(allIPs, ips6...)
+		} else {
+			errs = append(errs, err6)
 		}
 	}
 
 	if len(allIPs) > 0 {
 		return allIPs, rTTL, nil
 	}
-	if len(errs) == 2 && go_errors.Is(errs[0], errs[1]) {
-		return nil, rTTL, errs[0]
-	}
-	return nil, rTTL, errors.Combine(errs...)
+	return nil, rTTL, mergeQueryErrors(errs)
 }

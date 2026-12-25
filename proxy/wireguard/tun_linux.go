@@ -111,7 +111,9 @@ func createKernelTun(localAddresses, dnsServers []netip.Addr, mtu int) (tdev tun
 				return nil, nil, errors.New("failed to pre check routes for table: ", ipv6TableIndex).Base(fErr)
 			}
 			if len(routeList) == 0 {
-				errors.LogInfo(context.Background(), "allocate new ipv6 table index: ", ipv6TableIndex)
+				if errors.InfoEnabled() {
+					errors.LogInfo(context.Background(), "allocate new ipv6 table index: ", ipv6TableIndex)
+				}
 				break
 			}
 			// to prevent infinite loop
@@ -203,7 +205,9 @@ func createKernelTun(localAddresses, dnsServers []netip.Addr, mtu int) (tdev tun
 	dialer.Control = func(network, address string, c syscall.RawConn) error {
 		return c.Control(func(fd uintptr) {
 			if err := syscall.BindToDevice(int(fd), n); err != nil {
-				errors.LogInfoInner(context.Background(), err, "failed to bind to device")
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(context.Background(), err, "failed to bind to device")
+				}
 			}
 		})
 	}
@@ -211,7 +215,9 @@ func createKernelTun(localAddresses, dnsServers []netip.Addr, mtu int) (tdev tun
 	lc.Control = func(network, address string, c syscall.RawConn) error {
 		return c.Control(func(fd uintptr) {
 			if err := syscall.BindToDevice(int(fd), n); err != nil {
-				errors.LogInfoInner(context.Background(), err, "failed to bind to device")
+				if errors.InfoEnabled() {
+					errors.LogInfoInner(context.Background(), err, "failed to bind to device")
+				}
 			}
 		})
 	}

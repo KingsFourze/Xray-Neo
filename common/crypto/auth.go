@@ -260,15 +260,15 @@ func (w *AuthenticationWriter) seal(b []byte) (*buf.Buffer, error) {
 	}
 
 	eb := buf.New()
-	w.sizeParser.Encode(uint16(encryptedSize+paddingSize), eb.Extend(sizeBytes))
-	if _, err := w.auth.Seal(eb.Extend(encryptedSize)[:0], b); err != nil {
+	w.sizeParser.Encode(uint16(encryptedSize+paddingSize), eb.ExtendForRead(sizeBytes))
+	if _, err := w.auth.Seal(eb.ExtendForRead(encryptedSize)[:0], b); err != nil {
 		eb.Release()
 		return nil, err
 	}
 	if paddingSize > 0 {
 		// These paddings will send in clear text.
 		// To avoid leakage of PRNG internal state, a cryptographically secure PRNG should be used.
-		paddingBytes := eb.Extend(paddingSize)
+		paddingBytes := eb.ExtendForRead(paddingSize)
 		common.Must2(rand.Read(paddingBytes))
 	}
 
@@ -289,7 +289,7 @@ func (w *AuthenticationWriter) writeStream(mb buf.MultiBuffer) error {
 	temp := buf.New()
 	defer temp.Release()
 
-	rawBytes := temp.Extend(payloadSize)
+	rawBytes := temp.ExtendForRead(payloadSize)
 
 	for {
 		nb, nBytes := buf.SplitBytes(mb, rawBytes)

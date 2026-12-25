@@ -196,7 +196,9 @@ func (t *FreeBSDTun) monitorRouteChanges() {
 	for {
 		if _, err := t.routeMonitor.Read(buffer); err != nil {
 			if !errors.Is(err, os.ErrClosed) {
-				xerrors.LogInfoInner(context.Background(), err, "[tun] failed to monitor route changes")
+				if xerrors.InfoEnabled() {
+					xerrors.LogInfoInner(context.Background(), err, "[tun] failed to monitor route changes")
+				}
 			}
 			return
 		}
@@ -204,7 +206,9 @@ func (t *FreeBSDTun) monitorRouteChanges() {
 			updater.Update()
 		}
 		if err := t.syncEscapeFib(); err != nil {
-			xerrors.LogInfoInner(context.Background(), err, "[tun] failed to refresh escape routes")
+			if xerrors.InfoEnabled() {
+				xerrors.LogInfoInner(context.Background(), err, "[tun] failed to refresh escape routes")
+			}
 		}
 	}
 }
@@ -377,7 +381,9 @@ func (t *FreeBSDTun) ConfigureSystemDNS(ctx context.Context, inboundTag string) 
 	}
 
 	t.systemDNSSet = true
-	xerrors.LogInfo(ctx, "[tun] system DNS set to ", address.String(), " on ", t.name)
+	if xerrors.InfoEnabled() {
+		xerrors.LogInfo(ctx, "[tun] system DNS set to ", address.String(), " on ", t.name)
+	}
 	return nil
 }
 
@@ -414,7 +420,9 @@ func (t *FreeBSDTun) unsetSystemDNS() {
 		return
 	}
 	if err := t.revertSystemDNS(); err != nil {
-		xerrors.LogInfoInner(context.Background(), err, "[tun] failed to remove the system DNS entry; run `resolvconf -d ", t.name, "` to clean up")
+		if xerrors.InfoEnabled() {
+			xerrors.LogInfoInner(context.Background(), err, "[tun] failed to remove the system DNS entry; run `resolvconf -d ", t.name, "` to clean up")
+		}
 	}
 }
 
@@ -599,7 +607,9 @@ func setIPAddress(name string, gateway netip.Prefix, local netip.Addr, ifIndex i
 	if err = ioctlPtr(socket6, uint(siocaifaddrIn6), unsafe.Pointer(&ifReq6)); err != nil {
 		// non-fatal: FreeBSD auto-configures a link-local address on UP
 		// interfaces, which is all the v6 interface routes need
-		xerrors.LogInfoInner(context.Background(), os.NewSyscallError("SIOCAIFADDR_IN6", err), "[tun] failed to assign the IPv6 link-local address")
+		if xerrors.InfoEnabled() {
+			xerrors.LogInfoInner(context.Background(), os.NewSyscallError("SIOCAIFADDR_IN6", err), "[tun] failed to assign the IPv6 link-local address")
+		}
 	}
 
 	return nil
@@ -995,7 +1005,9 @@ func (t *FreeBSDTun) unsetEscapeFibLocked() {
 		entry := t.escapeRoutes[i]
 		err := execRoute(escapeFib, unix.RTM_DELETE, entry.ifIndex, entry.prefix, entry.gateway)
 		if err != nil && !errors.Is(err, unix.ESRCH) {
-			xerrors.LogInfoInner(context.Background(), err, "[tun] failed to delete escape route ", entry.prefix)
+			if xerrors.InfoEnabled() {
+				xerrors.LogInfoInner(context.Background(), err, "[tun] failed to delete escape route ", entry.prefix)
+			}
 		}
 	}
 	t.escapeRoutes = nil

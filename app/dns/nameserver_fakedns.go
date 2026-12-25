@@ -26,6 +26,12 @@ func (s *FakeDNSServer) IsDisableCache() bool {
 }
 
 func (f *FakeDNSServer) QueryIP(ctx context.Context, domain string, opt dns.IPOption) ([]net.IP, uint32, error) {
+	if timeout := clientTimeout(ctx); timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+
 	if f.fakeDNSEngine == nil {
 		return nil, 0, errors.New("Unable to locate a fake DNS Engine")
 	}
@@ -42,7 +48,9 @@ func (f *FakeDNSServer) QueryIP(ctx context.Context, domain string, opt dns.IPOp
 		return nil, 0, errors.New("Unable to convert IP to net ip").Base(err)
 	}
 
-	errors.LogInfo(ctx, f.Name(), " got answer: ", domain, " -> ", ips)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, f.Name(), " got answer: ", domain, " -> ", ips)
+	}
 
 	if len(netIP) > 0 {
 		return netIP, 1, nil // fakeIP ttl is 1

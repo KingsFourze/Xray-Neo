@@ -1,6 +1,7 @@
 package dns
 
 import (
+	"context"
 	"time"
 
 	"github.com/xtls/xray-core/app/dns/types"
@@ -47,7 +48,9 @@ func (e *scriptEngine) start(server *DNS) error {
 	}
 
 	e.pool = pool
-	errors.LogInfo(server.ctx, "DNS script initialized")
+	if errors.InfoEnabled() {
+		errors.LogInfo(server.ctx, "DNS script initialized")
+	}
 	return nil
 }
 
@@ -57,8 +60,8 @@ func (e *scriptEngine) close() {
 	}
 }
 
-func (e *scriptEngine) query(domain string, option dns.IPOption) (ips []net.IP, ttl uint32, queryErr error) {
-	if err := e.pool.WithState(nil, 0, func(L *lua.LState) error {
+func (e *scriptEngine) query(ctx context.Context, domain string, option dns.IPOption) (ips []net.IP, ttl uint32, queryErr error) {
+	if err := e.pool.WithState(ctx, 0, func(L *lua.LState) error {
 		if err := callLuaQuery(L, domain, option); err != nil {
 			return err
 		}

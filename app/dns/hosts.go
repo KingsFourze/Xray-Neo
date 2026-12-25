@@ -39,7 +39,9 @@ func NewStaticHosts(hosts []*Config_HostMapping) (*StaticHosts, error) {
 			for _, ip := range mapping.Ip {
 				addr := net.IPAddress(ip)
 				if addr == nil {
-					errors.LogError(context.Background(), "invalid IP address in static hosts: ", ip, ", ignore this ip for rule: ", mapping.Domain)
+					if errors.ErrorEnabled() {
+						errors.LogError(context.Background(), "invalid IP address in static hosts: ", ip, ", ignore this ip for rule: ", mapping.Domain)
+					}
 					continue
 				}
 				rep = append(rep, addr)
@@ -104,7 +106,9 @@ func (h *StaticHosts) lookup(domain string, option dns.IPOption, maxDepth int) (
 	case len(addrs) == 0: // Domain recorded, but no valid IP returned
 		return addrs, nil
 	case len(addrs) == 1 && addrs[0].Family().IsDomain(): // Try to unwrap domain
-		errors.LogDebug(context.Background(), "found replaced domain: ", domain, " -> ", addrs[0].Domain(), ". Try to unwrap it")
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "found replaced domain: ", domain, " -> ", addrs[0].Domain(), ". Try to unwrap it")
+		}
 		if maxDepth > 0 {
 			unwrapped, err := h.lookup(addrs[0].Domain(), option, maxDepth-1)
 			if err != nil {

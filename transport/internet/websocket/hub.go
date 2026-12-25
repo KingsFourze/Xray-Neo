@@ -39,12 +39,16 @@ var upgrader = &websocket.Upgrader{
 
 func (h *requestHandler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	if len(h.host) > 0 && !internet.IsValidHTTPHost(request.Host, h.host) {
-		errors.LogInfo(context.Background(), "failed to validate host, request:", request.Host, ", config:", h.host)
+		if errors.InfoEnabled() {
+			errors.LogInfo(h.ln.ctx, "failed to validate host, request:", request.Host, ", config:", h.host)
+		}
 		writer.WriteHeader(http.StatusNotFound)
 		return
 	}
 	if request.URL.Path != h.path {
-		errors.LogInfo(context.Background(), "failed to validate path, request:", request.URL.Path, ", config:", h.path)
+		if errors.InfoEnabled() {
+			errors.LogInfo(h.ln.ctx, "failed to validate path, request:", request.URL.Path, ", config:", h.path)
+		}
 		writer.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -60,7 +64,9 @@ func (h *requestHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 
 	conn, err := upgrader.Upgrade(writer, request, responseHeader)
 	if err != nil {
-		errors.LogInfoInner(context.Background(), err, "failed to convert to WebSocket connection")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(h.ln.ctx, err, "failed to convert to WebSocket connection")
+		}
 		return
 	}
 
@@ -71,11 +77,14 @@ func (h *requestHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 	}
 	remoteAddr = http_proto.ApplyTrustedXForwardedFor(request.Header, trustedXFF, remoteAddr)
 
-	h.ln.addConn(NewConnection(conn, remoteAddr, extraReader, h.ln.config.HeartbeatPeriod))
+	// The upgraded connection outlives ServeHTTP and its request context.
+	connCtx := internet.CaptureOriginalDestination(h.ln.ctx, conn.UnderlyingConn(), h.socketSettings)
+	h.ln.addConn(connCtx, NewConnection(conn, remoteAddr, extraReader, h.ln.config.HeartbeatPeriod))
 }
 
 type Listener struct {
 	sync.Mutex
+	ctx      context.Context
 	server   http.Server
 	listener net.Listener
 	config   *Config
@@ -84,6 +93,7 @@ type Listener struct {
 
 func ListenWS(ctx context.Context, address net.Address, port net.Port, streamSettings *internet.MemoryStreamConfig, addConn internet.ConnHandler) (internet.Listener, error) {
 	l := &Listener{
+		ctx:     ctx,
 		addConn: addConn,
 	}
 	wsSettings := streamSettings.ProtocolSettings.(*Config)
@@ -102,18 +112,18 @@ func ListenWS(ctx context.Context, address net.Address, port net.Port, streamSet
 	} else { // tcp
 		addr = &net.TCPAddr{IP: address.IP(), Port: int(port)}
 	}
-	if streamSettings.FinalMask != nil {
-		listener, err = streamSettings.FinalMask.Listen(ctx, addr)
-	} else {
-		listener, err = internet.ListenSystem(ctx, addr, streamSettings.SocketSettings)
-	}
+	listener, err = streamSettings.FinalMask.ListenTCP(ctx, addr)
 	if err != nil {
 		return nil, errors.New("failed to listen ", addr.Network(), "(for WS) on ", address, ":", port).Base(err)
 	}
-	errors.LogInfo(ctx, "listening ", addr.Network(), "(for WS) on ", address, ":", port)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "listening ", addr.Network(), "(for WS) on ", address, ":", port)
+	}
 
 	if streamSettings.SocketSettings != nil && streamSettings.SocketSettings.AcceptProxyProtocol {
-		errors.LogWarning(ctx, "accepting PROXY protocol")
+		if errors.WarningEnabled() {
+			errors.LogWarning(ctx, "accepting PROXY protocol")
+		}
 	}
 
 	if config := v2tls.ConfigFromStreamSettings(streamSettings); config != nil {
@@ -122,7 +132,7 @@ func ListenWS(ctx context.Context, address net.Address, port net.Port, streamSet
 		}
 	}
 
-	l.listener = listener
+	l.listener = internet.NewOnceCloseListener(listener)
 
 	l.server = http.Server{
 		Handler: &requestHandler{
@@ -137,7 +147,9 @@ func ListenWS(ctx context.Context, address net.Address, port net.Port, streamSet
 
 	go func() {
 		if err := l.server.Serve(l.listener); err != nil {
-			errors.LogWarningInner(ctx, err, "failed to serve http for WebSocket")
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(ctx, err, "failed to serve http for WebSocket")
+			}
 		}
 	}()
 
@@ -151,5 +163,9 @@ func (ln *Listener) Addr() net.Addr {
 
 // Close implements net.Listener.Close().
 func (ln *Listener) Close() error {
+	if err := ln.server.Close(); err != nil {
+		return err
+	}
+	// Serve may not have registered the listener with the server yet.
 	return ln.listener.Close()
 }

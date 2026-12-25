@@ -15,10 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	utls "github.com/refraction-networking/utls"
 	"github.com/xtls/xray-core/common/crypto"
+	"github.com/xtls/xray-core/common/http2"
 	"github.com/xtls/xray-core/common/session"
-	"golang.org/x/net/http2"
 
 	"github.com/miekg/dns"
 	"github.com/xtls/xray-core/common/errors"
@@ -120,11 +119,15 @@ func (c *ECHConfigCache) Update(domain string, server string, isLockedUpdate boo
 	// Double check cache after acquiring lock
 	configRecord := c.configRecord.Load()
 	if configRecord.expire.After(time.Now()) {
-		errors.LogDebug(context.Background(), "Cache hit for domain after double check: ", domain)
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "Cache hit for domain after double check: ", domain)
+		}
 		return configRecord.config, nil
 	}
 	// Query ECH config from DNS server
-	errors.LogDebug(context.Background(), "Trying to query ECH config for domain: ", domain, " with ECH server: ", server)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "Trying to query ECH config for domain: ", domain, " with ECH server: ", server)
+	}
 	echConfig, ttl, err := dnsQuery(server, domain, sockopt)
 	if err != nil {
 		return nil, err
@@ -149,7 +152,9 @@ func QueryRecord(domain string, server string, sockopt *internet.SocketConfig) (
 	}
 	configRecord := echConfigCache.configRecord.Load()
 	if configRecord.expire.After(time.Now()) {
-		errors.LogDebug(context.Background(), "Cache hit for domain: ", domain)
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "Cache hit for domain: ", domain)
+		}
 		return configRecord.config, nil
 	}
 
@@ -196,6 +201,7 @@ func dnsQuery(server string, domain string, sockopt *internet.SocketConfig) ([]b
 			// All traffic sent by core should via xray's internet.DialSystem
 			// This involves the behavior of some Android VPN GUI clients
 			tr := &http2.Transport{
+				Browser:         http2.Chromium,
 				IdleConnTimeout: net.ConnIdleTimeout,
 				ReadIdleTimeout: net.ChromeH2KeepAlivePeriod,
 				DialTLSContext: func(ctx context.Context, network, addr string, cfg *tls.Config) (net.Conn, error) {
@@ -219,10 +225,7 @@ func dnsQuery(server string, domain string, sockopt *internet.SocketConfig) ([]b
 					}
 
 					if !h2c {
-						conn = utls.UClient(conn, &utls.Config{ServerName: host}, utls.HelloChrome_Auto)
-						if err := conn.(*utls.UConn).HandshakeContext(ctx); err != nil {
-							return nil, err
-						}
+						return ChromeClient(ctx, conn, &tls.Config{ServerName: host})
 					}
 					return conn, nil
 				},
@@ -281,7 +284,9 @@ func dnsQuery(server string, domain string, sockopt *internet.SocketConfig) ([]b
 		defer func() {
 			err := conn.Close()
 			if err != nil {
-				errors.LogDebug(context.Background(), "Failed to close connection: ", err)
+				if errors.DebugEnabled() {
+					errors.LogDebug(context.Background(), "Failed to close connection: ", err)
+				}
 			}
 		}()
 		msg, err := m.Pack()
@@ -307,7 +312,9 @@ func dnsQuery(server string, domain string, sockopt *internet.SocketConfig) ([]b
 			if https, ok := answer.(*dns.HTTPS); ok && https.Hdr.Name == dns.Fqdn(domain) {
 				for _, v := range https.Value {
 					if echConfig, ok := v.(*dns.SVCBECHConfig); ok {
-						errors.LogDebug(context.Background(), "Get ECH config:", echConfig.String(), " TTL:", respMsg.Answer[0].Header().Ttl)
+						if errors.DebugEnabled() {
+							errors.LogDebug(context.Background(), "Get ECH config:", echConfig.String(), " TTL:", respMsg.Answer[0].Header().Ttl)
+						}
 						return echConfig.ECH, answer.Header().Ttl, nil
 					}
 				}

@@ -15,6 +15,8 @@ import (
 )
 
 type Instance struct {
+	ctx        context.Context
+	cancel     context.CancelFunc
 	assets     []*Asset
 	downloader *downloader
 	tasker     *cron.Cron
@@ -46,15 +48,19 @@ func New(ctx context.Context, config *Config, dispatcher routing.Dispatcher) (*I
 		return nil, errors.New("geodata cron interval must be at least 1 minute")
 	}
 
+	gCtx, cancel := context.WithCancel(ctx)
 	g := &Instance{
+		ctx:    gCtx,
+		cancel: cancel,
 		assets: config.Assets,
 	}
 
 	if len(g.assets) > 0 {
 		if dispatcher == nil {
+			cancel()
 			return nil, errors.New("geodata download requires a dispatcher")
 		}
-		g.downloader = newDownloader(ctx, dispatcher, config.Outbound)
+		g.downloader = newDownloader(g.ctx, dispatcher, config.Outbound)
 	}
 
 	g.tasker = cron.New(
@@ -62,7 +68,9 @@ func New(ctx context.Context, config *Config, dispatcher routing.Dispatcher) (*I
 		cron.WithLogger(cron.DiscardLogger),
 	)
 	g.tasker.Schedule(schedule, cron.FuncJob(g.execute))
-	errors.LogInfo(ctx, "scheduled geodata reload with cron: ", config.Cron)
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "scheduled geodata reload with cron: ", config.Cron)
+	}
 
 	return g, nil
 }
@@ -75,7 +83,9 @@ func (g *Instance) execute() {
 		err = reload()
 	}
 	if err != nil {
-		errors.LogErrorInner(context.Background(), err, "scheduled geodata reload failed")
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(context.Background(), err, "scheduled geodata reload failed")
+		}
 	}
 }
 
@@ -92,7 +102,9 @@ func (g *Instance) reloadWithUpdate() error {
 	}
 
 	if err := reload(); err != nil {
-		errors.LogErrorInner(context.Background(), err, "failed to reload geodata after downloading assets, rolling back")
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(context.Background(), err, "failed to reload geodata after downloading assets, rolling back")
+		}
 		rollbackErr := tx.rollback()
 		return errors.Combine(err, rollbackErr)
 	}
@@ -124,6 +136,13 @@ func (g *Instance) Start() error {
 func (g *Instance) Close() error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+
+	if g.cancel != nil {
+		g.cancel()
+	}
+	if g.downloader != nil {
+		g.downloader.httpsClient.CloseIdleConnections()
+	}
 
 	if !g.running {
 		return nil

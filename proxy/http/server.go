@@ -21,6 +21,7 @@ import (
 	http_proto "github.com/xtls/xray-core/common/protocol/http"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/common/task"
+	"github.com/xtls/xray-core/core/runtime"
 	"github.com/xtls/xray-core/proxy"
 	"github.com/xtls/xray-core/transport/internet/stat"
 )
@@ -33,10 +34,10 @@ type Server struct {
 
 // NewServer creates a new HTTP inbound handler.
 func NewServer(ctx context.Context, config *ServerConfig) (*Server, error) {
-	deps := proxy.DependenciesFromContext(ctx)
+	instance := runtime.MustFromContext(ctx)
 	s := &Server{
 		config:        config,
-		policyManager: deps.Policy,
+		policyManager: instance.Policy,
 	}
 
 	return s, nil
@@ -108,7 +109,9 @@ func (s *Server) ProcessWithFirstbyte(ctx context.Context, network net.Network, 
 
 Start:
 	if err := conn.SetReadDeadline(time.Now().Add(s.policy().Timeouts.Handshake)); err != nil {
-		errors.LogInfoInner(ctx, err, "failed to set read deadline")
+		if errors.InfoEnabled() {
+			errors.LogInfoInner(ctx, err, "failed to set read deadline")
+		}
 	}
 
 	request, err := http.ReadRequest(reader)
@@ -126,9 +129,13 @@ Start:
 		}
 	}
 
-	errors.LogInfo(ctx, "request to Method [", request.Method, "] Host [", request.Host, "] with URL [", request.URL, "]")
+	if errors.InfoEnabled() {
+		errors.LogInfo(ctx, "request to Method [", request.Method, "] Host [", request.Host, "] with URL [", request.URL, "]")
+	}
 	if err := conn.SetReadDeadline(time.Time{}); err != nil {
-		errors.LogDebugInner(ctx, err, "failed to clear read deadline")
+		if errors.DebugEnabled() {
+			errors.LogDebugInner(ctx, err, "failed to clear read deadline")
+		}
 	}
 
 	defaultPort := net.Port(80)
@@ -143,13 +150,15 @@ Start:
 	if err != nil {
 		return errors.New("malformed proxy host: ", host).Base(err)
 	}
-	ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
-		From:   conn.RemoteAddr(),
-		To:     request.URL,
-		Status: log.AccessAccepted,
-		Reason: "",
-		Email:  inbound.User.Email,
-	})
+	if log.AccessEnabled() {
+		ctx = log.ContextWithAccessMessage(ctx, &log.AccessMessage{
+			From:   conn.RemoteAddr(),
+			To:     request.URL,
+			Status: log.AccessAccepted,
+			Reason: "",
+			Email:  inbound.User.Email,
+		})
+	}
 
 	if strings.EqualFold(request.Method, "CONNECT") {
 		return s.handleConnect(ctx, request, reader, conn, dest, dispatcher, inbound)
@@ -278,7 +287,9 @@ func (s *Server) handlePlainHTTP(ctx context.Context, request *http.Request, wri
 			}
 			defer response.Body.Close()
 		} else {
-			errors.LogWarningInner(ctx, err, "failed to read response from ", request.Host)
+			if errors.WarningEnabled() {
+				errors.LogWarningInner(ctx, err, "failed to read response from ", request.Host)
+			}
 			response = &http.Response{
 				Status:        "Service Unavailable",
 				StatusCode:    503,

@@ -128,7 +128,9 @@ func (FakeDNSPostProcessingStage) Process(config *Config) error {
 				}
 			}
 		}
-		errors.LogWarning(context.Background(), "Defined FakeDNS but haven't enabled FakeDNS destOverride at any inbound.")
+		if errors.WarningEnabled() {
+			errors.LogWarning(context.Background(), "Defined FakeDNS but haven't enabled FakeDNS destOverride at any inbound.")
+		}
 	}
 
 	return nil

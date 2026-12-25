@@ -56,8 +56,8 @@ type realmConnServer struct {
 	localsLast time.Time
 }
 
-func NewConnServer(config *Config, raw net.PacketConn) (net.PacketConn, error) {
-	ctx, cancel := context.WithCancel(context.Background())
+func NewConnServer(ctx context.Context, config *Config, raw net.PacketConn) (net.PacketConn, error) {
+	ctx, cancel := context.WithCancel(ctx)
 
 	family := Family_Dual
 	switch config.IPMode {
@@ -72,12 +72,18 @@ func NewConnServer(config *Config, raw net.PacketConn) (net.PacketConn, error) {
 	if config.PortMapping != nil && config.PortMapping.Enabled {
 		var err error
 		start := time.Now()
-		mapper, err = NewPortMapper(context.Background(), raw.LocalAddr().(*net.UDPAddr).Port, PortMapConfig{Timeout: time.Duration(config.PortMapping.Timeout) * time.Second, Lifetime: time.Duration(config.PortMapping.Lifetime) * time.Second})
+		mapper, err = NewPortMapper(ctx, raw.LocalAddr().(*net.UDPAddr).Port, PortMapConfig{Timeout: time.Duration(config.PortMapping.Timeout) * time.Second, Lifetime: time.Duration(config.PortMapping.Lifetime) * time.Second})
 		if err != nil {
-			errors.LogErrorInner(context.Background(), err, "[realm] [port mapping] [", raw.LocalAddr().(*net.UDPAddr).Port, "] init failed after ", time.Since(start))
+			if errors.ErrorEnabled() {
+				errors.LogErrorInner(context.Background(), err, "[realm] [port mapping] [", raw.LocalAddr().(*net.UDPAddr).Port, "] init failed after ", time.Since(start))
+			}
 		} else {
-			errors.LogDebug(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] gateway ", mapper.GatewayType(), ", external ", mapper.ExternalAddr())
-			errors.LogDebug(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] init success with ", time.Since(start))
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] gateway ", mapper.GatewayType(), ", external ", mapper.ExternalAddr())
+			}
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "[realm] [port mapping] [", mapper.InternalPort(), "] init success with ", time.Since(start))
+			}
 		}
 	}
 
@@ -195,12 +201,16 @@ func (c *realmConnServer) getlocals(force bool) []netip.AddrPort {
 	c.localsMu.Lock()
 	if force || time.Since(c.localsLast) > defaultStunCacheTTL {
 		start := time.Now()
-		servers := resolveSTUNServers(c.PacketConn.LocalAddr().(*net.UDPAddr).IP, c.stunServers, c.family)
-		errors.LogDebug(context.Background(), "[realm] update stun servers ", servers, " with ", time.Since(start))
+		servers := resolveSTUNServers(c.ctx, c.PacketConn.LocalAddr().(*net.UDPAddr).IP, c.stunServers, c.family)
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "[realm] update stun servers ", servers, " with ", time.Since(start))
+		}
 		if len(servers) > 0 {
 			start = time.Now()
 			locals := c.discover(servers)
-			errors.LogDebug(context.Background(), "[realm] update stun locals ", locals, " with ", time.Since(start))
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "[realm] update stun locals ", locals, " with ", time.Since(start))
+			}
 			if len(locals) > 0 {
 				c.locals = locals
 				c.localsLast = time.Now()
@@ -232,10 +242,14 @@ func (c *realmConnServer) punch(ctx context.Context, meta PunchMetadata, peers [
 	for {
 		select {
 		case <-ctx.Done():
-			errors.LogDebug(context.Background(), "[realm] punch ", meta.Nonce, " FAIL > session end")
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "[realm] punch ", meta.Nonce, " FAIL > session end")
+			}
 			goto end
 		case <-deadline.C:
-			errors.LogDebug(context.Background(), "[realm] punch ", meta.Nonce, " FAIL > timeout")
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "[realm] punch ", meta.Nonce, " FAIL > timeout")
+			}
 			goto end
 		case <-ticker.C:
 			for _, peer := range peers {
@@ -247,7 +261,9 @@ func (c *realmConnServer) punch(ctx context.Context, meta PunchMetadata, peers [
 				packet := common.Must2(EncodePunchPacket(PunchPacketAck, meta))
 				_, _ = c.PacketConn.WriteTo(packet, net.UDPAddrFromAddrPort(event.Addr))
 			}
-			errors.LogDebug(context.Background(), "[realm] punch ", meta.Nonce, " SUCCESS ", event.Addr, " with ", time.Since(start))
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "[realm] punch ", meta.Nonce, " SUCCESS ", event.Addr, " with ", time.Since(start))
+			}
 			goto end
 		}
 	}
@@ -266,7 +282,9 @@ func (c *realmConnServer) run() {
 retry:
 	resp, err := c.realmClient.Register(c.ctx, c.realmID, addrPortStrings(c.getlocals(false)))
 	if err != nil {
-		errors.LogErrorInner(context.Background(), err, "[realm] ", c.realmID, " register session err retry in ", backoff)
+		if errors.ErrorEnabled() {
+			errors.LogErrorInner(context.Background(), err, "[realm] ", c.realmID, " register session err retry in ", backoff)
+		}
 		if c.waitctx(c.ctx, backoff) {
 			c.wg.Done()
 			return
@@ -278,9 +296,11 @@ retry:
 		goto retry
 	}
 	backoff = time.Second
-	errors.LogDebug(context.Background(), "[realm] ", c.realmID, " sesssion ", resp.SessionID, " ", resp.TTL, " registered")
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "[realm] ", c.realmID, " sesssion ", resp.SessionID, " ", resp.TTL, " registered")
+	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(c.ctx)
 	errCh := make(chan error, 2)
 	go c.heartbeatLoop(ctx, resp.SessionID, resp.TTL, errCh)
 	go c.eventsLoop(ctx, resp.SessionID, resp.TTL, errCh)
@@ -289,12 +309,18 @@ retry:
 	case err = <-errCh:
 	}
 	cancel()
-	errors.LogDebugInner(context.Background(), err, "[realm] session ", resp.SessionID, " end")
+	if errors.DebugEnabled() {
+		errors.LogDebugInner(context.Background(), err, "[realm] session ", resp.SessionID, " end")
+	}
 
 	select {
 	case <-c.ctx.Done():
-		_ = c.realmClient.Deregister(context.Background(), c.realmID, resp.SessionID)
-		errors.LogDebug(context.Background(), "[realm] ", c.realmID, " ", resp.SessionID, " deregistered")
+		deregCtx, deregCancel := context.WithTimeout(context.WithoutCancel(c.ctx), 5*time.Second)
+		_ = c.realmClient.Deregister(deregCtx, c.realmID, resp.SessionID)
+		deregCancel()
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "[realm] ", c.realmID, " ", resp.SessionID, " deregistered")
+		}
 		c.wg.Done()
 		return
 	default:
@@ -338,7 +364,9 @@ func (c *realmConnServer) heartbeatLoop(ctx context.Context, sid string, ttl int
 				continue
 			}
 			last = start
-			errors.LogDebug(context.Background(), "[realm] heartbeat ", resp.TTL, " with ", time.Since(start))
+			if errors.DebugEnabled() {
+				errors.LogDebug(context.Background(), "[realm] heartbeat ", resp.TTL, " with ", time.Since(start))
+			}
 			if resp.TTL > 0 && resp.TTL != ttl {
 				ttl = resp.TTL
 				ticker.Reset(time.Second * time.Duration(ttl) / 2)
@@ -363,7 +391,9 @@ func (c *realmConnServer) eventsLoop(ctx context.Context, sid string, ttl int, e
 				errCh <- errors.New("session lost")
 				return
 			}
-			errors.LogDebugInner(context.Background(), err, "[realm] ", sid, " open stream err retry in ", backoff)
+			if errors.DebugEnabled() {
+				errors.LogDebugInner(context.Background(), err, "[realm] ", sid, " open stream err retry in ", backoff)
+			}
 			if c.waitctx(ctx, backoff) {
 				errCh <- nil
 				return
@@ -376,7 +406,9 @@ func (c *realmConnServer) eventsLoop(ctx context.Context, sid string, ttl int, e
 		}
 		backoff = time.Second
 		last = start
-		errors.LogDebug(context.Background(), "[realm] open stream with ", time.Since(start))
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "[realm] open stream with ", time.Since(start))
+		}
 		for {
 			ev, err := stream.Next()
 			if err != nil {
@@ -390,28 +422,42 @@ func (c *realmConnServer) eventsLoop(ctx context.Context, sid string, ttl int, e
 }
 
 func (c *realmConnServer) punchEvent(ctx context.Context, sid string, ev *PunchEvent) {
-	errors.LogDebug(context.Background(), "[realm] start punch event ", ev.Nonce, " ", ev.Addresses)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "[realm] start punch event ", ev.Nonce, " ", ev.Addresses)
+	}
 
 	locals := c.getlocals(false)
 
 	peers, _ := parseAddrPorts(ev.Addresses)
-	errors.LogDebug(context.Background(), "[realm] ", ev.Nonce, " update peers ", peers)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "[realm] ", ev.Nonce, " update peers ", peers)
+	}
 	filteredPeers, seen := candidatePunchAddrs(locals, peers, c.family)
-	errors.LogDebug(context.Background(), "[realm] ", ev.Nonce, " filtered peers ", filteredPeers)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "[realm] ", ev.Nonce, " filtered peers ", filteredPeers)
+	}
 	expandedPeers := expandSymmetricNATCandidates(filteredPeers, seen)
-	errors.LogDebug(context.Background(), "[realm] ", ev.Nonce, " expanded peers ", expandedPeers)
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "[realm] ", ev.Nonce, " expanded peers ", expandedPeers)
+	}
 
 	if len(expandedPeers) == 0 {
-		errors.LogDebug(context.Background(), "[realm] punch ", ev.Nonce, " FAIL > empty peers")
+		if errors.DebugEnabled() {
+			errors.LogDebug(context.Background(), "[realm] punch ", ev.Nonce, " FAIL > empty peers")
+		}
 		return
 	}
 
 	start := time.Now()
 	err := c.realmClient.ConnectResponse(ctx, c.realmID, sid, ev.Nonce, addrPortStrings(locals))
 	if err != nil {
-		errors.LogDebugInner(context.Background(), err, "[realm] ", ev.Nonce, " connect response err")
+		if errors.DebugEnabled() {
+			errors.LogDebugInner(context.Background(), err, "[realm] ", ev.Nonce, " connect response err")
+		}
 	}
-	errors.LogDebug(context.Background(), "[realm] ", ev.Nonce, " connect response ", locals, " with ", time.Since(start))
+	if errors.DebugEnabled() {
+		errors.LogDebug(context.Background(), "[realm] ", ev.Nonce, " connect response ", locals, " with ", time.Since(start))
+	}
 
 	c.punch(ctx, ev.PunchMetadata, expandedPeers)
 }
